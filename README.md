@@ -1,260 +1,121 @@
 # KVBytePack
 
-**When do smaller KV records pay for their codec cost?**
+**Stop paying full prefill price on cached LLM prompts and KV blocks.**
 
-KVBytePack studies how byte layout changes the cost of storing and moving
-inference state. It combines byte-exact tensor codecs with public measurements
-of complete record size, encode/decode time and per-thread memory. The goal is
-to make the tradeoff measurable on your system.
+Agent loops resend the same system instructions, tool schemas, and conversation prefixes dozens of times per task. A single changing timestamp, per-request UUID, shuffled tool list, or missing `cache_control` marker turns a 90% prompt-cache hit rate into 0% and inflates token bills.
 
-[CPU entry](#try-it-without-a-gpu) · [Real KV records](#start-with-the-real-kv-records) ·
-[Cost model](#decide-whether-compression-pays) · [AIBrix contract study](docs/aibrix-layout.md)
+KVBytePack gives you four zero-GPU tools to find, fix, and prevent those losses, backed by byte-exact KV-cache compression and hardware cost models.
 
-KV tensors carry structure across channels and byte planes. Rearranging those
-bytes can help a general-purpose codec; reversing the permutation restores the
-supplied representation, including NaN payloads and signed zero. The codec does
-not select or discard tokens.
+## 30-second quickstart
 
-Formerly **mynotwo/kvzip**. This project is independent of
-[SNU's KVzip](https://github.com/snu-mllab/KVzip), which studies KV-cache eviction.
-Existing `kvzip` imports and blob formats remain compatible.
-See [migration and reproduction](docs/reproduce.md).
-
-## What to measure
-
-| Question | Evidence in this repository |
-|---|---|
-| Are the supplied tensor bytes preserved? | A weight-free CPU check, tensor APIs and before/after wire hashes |
-| Does a smaller payload also mean a smaller stored record? | Real BF16 records with metadata, framing and integrity overhead included |
-| Do saved bytes justify CPU and memory costs? | Matched raw-Zstd controls, encode/decode samples and per-thread memory observations |
-
-The real-record study uses one small model and overlapping prefixes. It shows
-both savings and their costs: smaller records still require more CPU than the
-matched raw-Zstd control. These are component measurements, not a serving-speed
-or whole-model-equivalence result.
-
-## Try it without a GPU
-
-Python 3.9+. No model weights, PyTorch, credentials or GPU required:
+Install locally (Python 3.9+, only `numpy` and `zstandard` required):
 
 ```bash
 git clone https://github.com/mynotwo/kvbytepack.git
 cd kvbytepack
-python -m venv .venv
-source .venv/bin/activate
-python -m pip install .
+pip install .
+```
+
+Run the built-in 10-turn coding-agent audit:
+
+```bash
+kvbytepack audit --demo
+```
+
+Output on the built-in 10-turn trace (`claude-sonnet-4`, 27,162 input tokens):
+
+```text
+Observed cache hit rate:     0.00% (0 tokens)
+Achievable cache hit rate:  90.50% (24,581 tokens)
+Observed input cost:  $0.0815
+Optimized input cost: $0.0171
+Wasted in trace:      $0.0644
+Detected cache breaks:
+  - DYNAMIC_TIMESTAMP_IN_PREFIX: 9
+  - MISSING_ANTHROPIC_CACHE_CONTROL: 10
+  - UNSTABLE_TOOL_ORDER: 9
+  - VOLATILE_ID_IN_PREFIX: 9
+```
+
+Fix the trace deterministically and verify simulated hits:
+
+```bash
+kvbytepack fix --demo --verify
+```
+
+Output:
+
+```text
+Modified requests: 10 / 10
+Hit rate: 0.00% -> 86.90%
+Trace cost: $0.0815 -> $0.0211 (saved $0.0604)
+Remaining breaks: 0
+```
+
+## Core commands
+
+### 1. Audit traces with `kvbytepack audit`
+
+Reads JSONL or JSON traces (OpenAI Chat Completions, OpenAI Responses API, Anthropic Messages API, or `{session_id, request, response}` logs). Identifies the exact byte offset and diff excerpt for six break types: `DYNAMIC_TIMESTAMP_IN_PREFIX`, `VOLATILE_ID_IN_PREFIX`, `UNSTABLE_TOOL_ORDER`, `UNSTABLE_JSON_KEY_ORDER`, `MUTATED_HISTORY_PREFIX`, and `MISSING_ANTHROPIC_CACHE_CONTROL`.
+
+```bash
+kvbytepack audit path/to/trace.jsonl --daily-requests 20000
+kvbytepack audit path/to/trace.jsonl --format markdown --fail-under-hit-rate 0.70 --fail-on-breaks
+```
+
+### 2. Stabilize prefixes with `kvbytepack fix`
+
+Sorts tools deterministically by name and canonical JSON key order, moves volatile timestamp/UUID lines out of the system prompt into a tagged `[Volatile Context]` block at the end of the last user message, and adds Anthropic `cache_control` breakpoints on static prefixes.
+
+```bash
+kvbytepack fix raw_trace.jsonl -o fixed_trace.jsonl --verify
+```
+
+### 3. Monitor and auto-fix live traffic with `kvbytepack proxy`
+
+Sits between your agent and OpenAI, Anthropic, or self-hosted vLLM/SGLang endpoints. Streams SSE responses without buffering stalls, tracks hit rates and wasted/saved USD in SQLite, and serves a live dashboard at `/_kvbytepack`.
+
+```bash
+kvbytepack proxy --port 8787 --upstream https://api.openai.com --auto-fix
+```
+
+### 4. Model self-hosted offload savings with `kvbytepack roi`
+
+Models per-request KV bytes, GPU VRAM savings, break-even bandwidths, and restore latency across vLLM/LMCache storage tiers (`dram`, `rdma`, `nvme`, `s3`), grounded in KVBytePack's measured CPU and H100 nvCOMP baselines.
+
+```bash
+kvbytepack roi --model qwen2.5-72b --gpu h100-80gb --tier s3 --context-tokens 32768 --concurrency 16
+```
+
+### 5. GitHub Action CI gate
+
+Add `uses: mynotwo/kvbytepack@v0.3.0` (see [`action.yml`](action.yml)) to fail pull requests when prompt edits or tool reordering drop cache hit rates below threshold.
+
+## Open-core editions & services
+
+| Tier | What is included | Pricing |
+|---|---|---|
+| **Open Source (Apache-2.0)** | `kvbytepack` CLI (`audit`, `fix`, `proxy`, `roi`), GitHub Action, CPU byte-exact KV codec | Free |
+| **Pro / Team Cloud** | Hosted multi-project cache dashboard, Slack/webhook regression alerts, policy packs | $49–$249 / month |
+| **GPU `.kvpack` Engine (Enterprise)** | CUDA 12/13 nvCOMP batch decompression + byte-merge wheels for vLLM / SGLang / LMCache | From $2,000 / month |
+| **vLLM / SGLang KV Cache Audit** | Fixed-scope 1-week production trace & cluster topology tuning engagement | $2,500–$5,000 flat |
+
+See [docs/commercial.md](docs/commercial.md) for scope and licensing details, and [docs/roadmap-30d.md](docs/roadmap-30d.md) for the release roadmap.
+
+## Research and byte-exact codec (`v0.2-research`)
+
+All prior KV-tensor layout experiments, public BF16 payloads, and reproducible CPU measurements remain intact and pinned at tag `v0.2-research`.
+
+```bash
 python -m kvbytepack
 ```
 
-Expected: a JSON record with `byte_exact: true`, `checks: 8`, and fixture SHA256
-`f097ddb619e8f3f09aae9f836e858bff1e948b647a9a6c2075526e1cb2a412b3`.
-This checks synthetic bit patterns; it does not measure model compression or speed.
-Install from this repository or a release wheel; no PyPI publication is implied.
+This runs the weight-free 16-bit byte-exactness smoke check (`byte_exact: true`, `checks: 8`, `sha256: f097ddb619e8f3f09aae9f836e858bff1e948b647a9a6c2075526e1cb2a412b3`).
 
-```python
-import numpy as np
-from kvbytepack import zip_tensor, unzip_tensor
+- [Public BF16 records and AIBrix layout study](docs/aibrix-layout.md)
+- [CPU decode study, memory accounting, and break-even protocol](docs/cpu-decode.md)
+- [Context reuse study](docs/cpu-context-reuse.md)
+- [Independent evaluation guide](docs/independent-evaluation.md)
+- [Reproduction guide](docs/reproduce.md)
 
-x = np.arange(1024, dtype=np.float32).reshape(32, 32)
-blob = zip_tensor(x, method="pipeline_zstd-1")
-y = unzip_tensor(blob)
-assert y.dtype == x.dtype and y.shape == x.shape
-assert y.tobytes() == x.tobytes()
-```
-
-NumPy arrays and PyTorch tensors are supported; PyTorch is optional and needed
-only for PyTorch inputs. Decoding a PyTorch-origin blob returns a CPU tensor.
-The high-level blob stores method, shape and dtype. The low-level
-`encode(raw, S, D, bpe, method)` / `decode(...)` API requires those parameters
-from the caller. Neither API is a streaming or random-access storage format.
-
-## Start with the real KV records
-
-The repository includes the original **96 Qwen2.5-0.5B BF16 K/V payloads**:
-all 24 layers at overlapping 128/512-token prefixes of one public CPython file.
-You can inspect the bytes and measurements without loading a model.
-
-For this record study, use Python 3.12 and the measured codec versions:
-
-```bash
-python -m pip install -e . numpy==2.5.4 zstandard==0.25.0
-python bench/compare_cpu.py --check results/cpu_decode
-```
-
-The check verifies all 9,216 published before/after measurement rows against the
-original payloads, encoded hashes, timing samples and aggregation. It reports
-whether the current decoder uses the optional C kernel or NumPy fallback; it
-does not rerun historical timings. No PyTorch, model weights or GPU is needed.
-
-- [Original payloads and provenance](results/aibrix_layout/model_capture)
-- [Complete-record size and AIBrix interface study](docs/aibrix-layout.md)
-- [Current decode study, timing protocol and memory accounting](docs/cpu-decode.md)
-- [All paired samples, controls and source/binary hashes](results/cpu_decode)
-
-The optional C inverse reduces layout reconstruction cost; a compiler is needed
-for that path, while NumPy remains the installation and correctness fallback.
-[The guide](docs/cpu-decode.md#install-and-reproduce-without-a-gpu) separates
-building the kernel, verifying stored results and rerunning timings.
-
-## Decide whether compression pays
-
-Choose a baseline first: uncompressed bytes or a matched codec such as raw
-Zstd at the same level. Include the entire stored record and all added CPU work.
-For one serial, non-overlapped transfer, a necessary condition is:
-
-```text
-(baseline_stored_bytes - candidate_stored_bytes) / bandwidth
-    > candidate_encode_decode_time - baseline_encode_decode_time
-```
-
-Use bytes, bytes/second and seconds consistently. This condition does not model
-queueing, overlap, concurrency, or the rest of a serving request. A smaller
-compressed payload alone cannot establish a faster system.
-
-![Serial-transfer model comparing complete layout records with raw Zstd at assumed link bandwidths](docs/assets/kv-cost-tradeoff.png)
-
-In this model, median round break-even bandwidths are about **0.054 / 0.100 GB/s**
-for the 128/512-token prefixes. Above those thresholds, the extra CPU cost
-outweighs the stored-byte savings on this measured CPU. The shaded bands span
-the twelve rounds; they are not confidence intervals or network measurements.
-The control is a bare Zstd frame; the candidate includes KBL1 metadata, SHA256
-and strict checks. Their validation contracts differ, so this comparison is not
-a feature-matched production recommendation.
-[Derived inputs and assumptions](results/cost_model) ·
-[Vector figure](docs/assets/kv-cost-tradeoff.svg)
-
-Recompute the model exports from the published timing rows with Python's
-standard library. Only redrawing the PNG/SVG needs the optional Matplotlib tool:
-
-```bash
-python3 bench/plot_cost_tradeoff.py --check
-# Optional figure redraw in an environment with matplotlib installed:
-python bench/plot_cost_tradeoff.py --plot
-```
-
-For your own data, start with `zip_tensor` / `unzip_tensor` above, verify
-`tobytes()` equality, then measure complete blob size and both codec phases
-against your chosen baseline. [Capture instructions](docs/reproduce.md) cover
-new model data. A useful reproduction reports dtype/layout, codec versions,
-hardware, byte counts, timing protocol and a small public input if available.
-
-## Read the implementation studies
-
-- [Layout-pass fusion, v0.2.1](https://github.com/mynotwo/kvbytepack/blob/v0.2.1/docs/cpu-optimization.md)
-- [Context reuse against v0.2.1](docs/cpu-context-reuse.md)
-- [512-token decode against the context-reuse revision](docs/cpu-decode.md)
-
-Each study identifies its own baseline. Their speedups should not be multiplied
-into an end-to-end claim. Earlier data and negative observations remain public.
-
-## Historical multi-model results
-
-<details>
-<summary>Inspect the 50-cell ratio archive and its limits</summary>
-
-The repository includes a historical aggregate for Qwen2.5-7B and Qwen3-8B:
-2 models × 5 context lengths (512–8192) × 5 input types = **50 cells**.
-Each cell has 8 representations, 3 scopes (K, V, KV) and 15 methods.
-Inputs repeat short paragraphs to fill context. They are **not independent
-real-text documents**, and repetition can inflate compression ratios.
-
-Recompute the exports using Python's standard library only:
-
-```bash
-python bench/export_results.py --check
-python bench/summarize.py results/kv_aggregate_qwen.json
-python bench/export_results.py --out-dir /tmp/kvbytepack-results
-```
-
-- [Original aggregate JSON](results/kv_aggregate_qwen.json)
-- [18,000 ratios as CSV](results/measurements.csv)
-- [Summary CSV](results/summary.csv)
-- [Source hash, definitions and missing evidence](results/manifest.json)
-
-Selected KV rows, medians over the same 50 cells:
-
-| Representation | Raw zstd-1 | Byte split + zstd-1 | Channel-first + byte split + zstd-1 | Best of 15 methods |
-|---|---:|---:|---:|---:|
-| BF16 | 1.292× | 1.505× | 1.596× | 1.713× |
-| FP16 | 1.314× | 1.563× | 1.575× | 1.752× |
-| FP32 | 2.087× | 3.011× | 3.192× | 3.426× |
-
-Ratio = uncompressed bytes / compressed **payload** bytes. Plane-length headers
-are excluded in the historical aggregate; these are not total stored-blob ratios.
-“Best” selects a method separately in each cell, then takes the median; it is
-not a single deployable codec or a latency comparison. Higher is smaller payload.
-
-BF16 and FP32 originate from a BF16 model representation; the runner widens to
-FP32 for analysis. FP32 results therefore do not establish compression of
-native FP32 model state. FP16, FP8 and integer conversions may lose information
-before compression. Byte-exact codecs do not undo that conversion loss.
-
-The archive contains rounded ratios, not original tensors, timing logs,
-per-layer byte counts or per-blob verification records. Recomputing these
-statistics verifies the public aggregate, not the original model capture.
-The CPU smoke check independently exercises the current codec implementation.
-
-
-</details>
-
-## Capture new model data
-
-[Reproduction guide](docs/reproduce.md) covers a bounded one-cell capture,
-expected output, hardware needs and troubleshooting. Model capture requires
-PyTorch, Transformers, model downloads and sufficient memory; it is separate
-from the lightweight CPU entry above.
-
-```bash
-python -m pip install -e '.[bench,test]'
-python bench/run_bench.py --models Qwen/Qwen2.5-7B --target kv \
-  --ctx 512 --inputs english --formats bf16 \
-  --methods raw_zstd-1 pipeline_zstd-1 --device cpu --out results/raw
-python bench/summarize.py results/raw
-```
-
-## How the layout works
-
-```text
-[S, D, bytes_per_element]
-  -> [D, S, bytes_per_element]     channel-first layout
-  -> separate byte planes        group similar byte positions
-  -> compress each plane         zstd / optional lz4 / lzma
-  -> length-prefix each payload
-```
-
-Raw-codec, transpose-only and byte-split-only methods provide ablations.
-The codec operates on bytes, without arithmetic on tensor values.
-
-## Scope and related work
-
-The [benchmark website](https://mynotwo.github.io/kvcache-bench/) is a separate
-presentation with additional historical tables. The frozen records, manifests
-and ratio archive linked above are this repository's public evidence.
-Earlier README tables for real-text KV, activations, nvCOMP and AIBrix restore
-timings remain in [the original revision](https://github.com/mynotwo/kvbytepack/blob/83a478d51d3d12a17d511977ef2af9c5a02bae6d/README.md).
-Their underlying captures are not bundled here, so they are not presented as
-reproduced by the current entry points.
-
-[AIBrix hybrid KV-cache work](https://github.com/mynotwo/aibrix-hybrid-kvcache)
-is a separate experimental integration. Whole-model output equivalence remains
-under investigation. The codec studies do not establish production capacity,
-GPU/hybrid generality, concurrency benefits or codec/transfer overlap.
-
-## Independent evaluation
-
-Working on KV serialization or offloading? [Verify the public records or measure
-your CPU](docs/independent-evaluation.md), then [share a reproduction report](https://github.com/mynotwo/kvbytepack/issues/new?template=independent-evaluation.yml).
-Independent x86/Linux measurements and negative results are especially useful.
-No serving integration is required; an archived-result check is distinct from a
-fresh timing run.
-
-## Tests
-
-```bash
-python -m pip install -e '.[test,codecs]'
-python -m pytest -q tests
-```
-
-CI checks Python 3.9 and 3.12, installed-wheel imports, the CPU entry and
-reproducible CSV exports. The 3.12 job also checks CPU PyTorch BF16 round trips.
-Licensed under [Apache-2.0](LICENSE).
+The CPU codec (`kvbytepack.zip_tensor`, `kvbytepack.unzip_tensor`, `kvbytepack.encode`, `kvbytepack.decode`) and legacy `kvzip` imports remain 100% compatible with existing `KVZ1` blobs. Licensed under [Apache-2.0](LICENSE).

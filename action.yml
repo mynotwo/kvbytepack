@@ -1,0 +1,50 @@
+name: "KVBytePack Prompt Cache Audit"
+description: "Fail CI builds when prompt edits or tool-order changes break LLM prefix caching."
+inputs:
+  trace-path:
+    description: "Path to the JSONL/JSON LLM trace file (or 'demo' for built-in trace)."
+    required: true
+  min-hit-rate:
+    description: "Minimum required observed cache hit rate between 0.0 and 1.0."
+    required: false
+    default: "0.70"
+  fail-on-breaks:
+    description: "Exit non-zero when any prefix cache break is detected."
+    required: false
+    default: "true"
+  daily-requests:
+    description: "Daily request volume for projected monthly waste calculation."
+    required: false
+    default: ""
+  python-version:
+    description: "Python version to use."
+    required: false
+    default: "3.12"
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install kvbytepack
+      shell: bash
+      run: python -m pip install --upgrade "${{ github.action_path }}"
+    - name: Run cache audit
+      shell: bash
+      run: |
+        args=("audit")
+        if [ "${{ inputs.trace-path }}" = "demo" ]; then
+          args+=("--demo")
+        else
+          args+=("${{ inputs.trace-path }}")
+        fi
+        args+=("--format" "markdown" "--fail-under-hit-rate" "${{ inputs.min-hit-rate }}")
+        if [ "${{ inputs.fail-on-breaks }}" = "true" ]; then
+          args+=("--fail-on-breaks")
+        fi
+        if [ -n "${{ inputs.daily-requests }}" ]; then
+          args+=("--daily-requests" "${{ inputs.daily-requests }}")
+        fi
+        kvbytepack "${args[@]}"
