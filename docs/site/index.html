@@ -82,7 +82,7 @@
       Agent loops resend thousands of system and tool tokens every turn. A single changing timestamp, shuffled tool list, or Postgres JSONB key reorder drops cache hits to 0%. KVBytePack audits traces in seconds, stabilizes prefixes, and models self-hosted GPU KV offload savings.
     </p>
     <div class="cmd-box">
-      <span id="install-cmd">pip install kvbytepack &amp;&amp; kvbytepack audit --demo</span>
+      <span id="install-cmd">pip install git+https://github.com/mynotwo/kvbytepack.git &amp;&amp; kvbytepack audit --demo</span>
       <button class="btn-copy" onclick="copyCmd()">Copy</button>
     </div>
     <div class="cta-row">
