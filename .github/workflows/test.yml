@@ -2,10 +2,15 @@ name: test
 on: [push, pull_request]
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
-        python: ["3.9", "3.12"]
+        include:
+          - python: "3.9"
+            os: ubuntu-24.04
+          - python: "3.12"
+            os: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -52,3 +57,6 @@ jobs:
           python -m kvbytepack
           python -c "from kvbytepack.codec import _native_merge; assert _native_merge is not None"
           python -c "import kvbytepack, kvzip, kvzip.codec; assert kvzip.encode is kvbytepack.encode; assert kvzip.codec is kvbytepack.codec"
+          kvbytepack audit --demo > /dev/null
+          kvbytepack fix --demo --verify > /dev/null
+          kvbytepack roi --model qwen2.5-72b --tier s3 --format json > /dev/null
