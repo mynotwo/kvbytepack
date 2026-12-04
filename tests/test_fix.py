@@ -53,3 +53,50 @@ def test_fix_demo_trace_raises_hit_rate_over_85_percent_with_zero_breaks():
     assert after.observed_hit_rate > 0.85
     assert after.break_counts == {}
     assert after.observed_cost_usd < before.observed_cost_usd
+
+
+def test_fix_canonicalizes_postgres_jsonb_history_round_trip():
+    t0 = {
+        "session_id": "pg-anth",
+        "request": {
+            "model": "claude-sonnet-4",
+            "system": [{"type": "text", "text": "Static sys.", "cache_control": {"type": "ephemeral"}}],
+            "messages": [
+                {"role": "user", "content": "Run tool"},
+                {
+                    "role": "assistant",
+                    "content": [{"type": "tool_use", "id": "t1", "name": "lookup", "input": {"z": 1, "a": 2}}],
+                },
+                {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "t1", "content": '{"b":2,"a":1}'}],
+                },
+            ],
+        },
+    }
+    t1 = {
+        "session_id": "pg-anth",
+        "request": {
+            "model": "claude-sonnet-4",
+            "system": [{"type": "text", "text": "Static sys.", "cache_control": {"type": "ephemeral"}}],
+            "messages": [
+                {"role": "user", "content": "Run tool"},
+                {
+                    "role": "assistant",
+                    "content": [{"type": "tool_use", "id": "t1", "name": "lookup", "input": {"a": 2, "z": 1}}],
+                },
+                {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "tool_use_id": "t1", "content": '{"a":1,"b":2}'}],
+                },
+                {"role": "user", "content": "Next question"},
+            ],
+        },
+    }
+    fixed, _ = fix_trace([t0, t1])
+    before, after = verify_fix([t0, t1], fixed)
+    assert "UNSTABLE_JSON_KEY_ORDER" in before.break_counts
+    assert after.break_counts == {}
+    assert after.observed_hit_rate > 0.4
+    assert after.findings[1].observed_cached_tokens >= 80
+

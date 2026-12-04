@@ -123,3 +123,57 @@ def test_demo_trace_has_high_achievable_savings():
     assert report.observed_hit_rate == 0.0
     assert report.achievable_hit_rate > 0.85
     assert report.wasted_usd > 0.05
+
+
+def test_detects_postgres_jsonb_key_order_drift_in_history():
+    turn_0 = {
+        "session_id": "pg-jsonb",
+        "request": {
+            "model": "gpt-4o",
+            "messages": [
+                {"role": "system", "content": "You inspect search results."},
+                {"role": "user", "content": "Find issues"},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {"name": "search", "arguments": '{"query":"cache","limit":10}'},
+                        }
+                    ],
+                },
+                {"role": "tool", "tool_call_id": "call_1", "content": '{"total":2,"items":["a","b"]}'},
+            ],
+        },
+        "usage": {"prompt_tokens": 1800, "prompt_tokens_details": {"cached_tokens": 0}},
+    }
+    turn_1 = {
+        "session_id": "pg-jsonb",
+        "request": {
+            "model": "gpt-4o",
+            "messages": [
+                {"role": "system", "content": "You inspect search results."},
+                {"role": "user", "content": "Find issues"},
+                {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_1",
+                            "type": "function",
+                            "function": {"name": "search", "arguments": '{"limit":10,"query":"cache"}'},
+                        }
+                    ],
+                },
+                {"role": "tool", "tool_call_id": "call_1", "content": '{"items":["a","b"],"total":2}'},
+                {"role": "user", "content": "Summarize"},
+            ],
+        },
+        "usage": {"prompt_tokens": 1950, "prompt_tokens_details": {"cached_tokens": 200}},
+    }
+    report = audit_records([turn_0, turn_1])
+    assert "UNSTABLE_JSON_KEY_ORDER" in report.break_counts
+    assert "MUTATED_HISTORY_PREFIX" not in report.break_counts
+

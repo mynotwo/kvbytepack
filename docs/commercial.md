@@ -11,19 +11,22 @@ KVBytePack follows an open-core model. The diagnostic CLI, local proxy, ROI calc
 | Team | $249 / month | Unlimited projects, Slack/webhook cache-regression alerts, PR bot annotations, shared team baselines |
 
 Payment link: [TODO: insert Stripe checkout link]
-Support contact: [TODO: insert contact email]
+Support contact: [mephistiya@gmail.com](mailto:mephistiya@gmail.com)
 
-## 2. Fixed-Price vLLM / SGLang / LMCache Cache Audit ($2,500–$5,000)
+## 2. Fixed-Price Prompt & KV Cache Audit Sprint ($2,000–$5,000)
 
-A 5-business-day engagement for teams running self-hosted inference or heavy multi-turn agents who want immediate bill reduction without dedicating internal infra engineers.
+A 5-business-day engagement for teams running multi-turn API agents or self-hosted vLLM/SGLang clusters who want immediate bill reduction without dedicating internal infra engineers.
+
+Guarantee: if the audit and fix PR fail to identify at least 3x the engagement fee in annualized savings, the sprint is free.
 
 ### Deliverable checklist
 1. Prefix stability audit across production OpenAI, Anthropic, or vLLM request logs with exact break-site diffs.
-2. Storage-tier bandwidth and VRAM sizing analysis using `kvbytepack roi` calibrated against the client's model geometry and concurrency.
-3. Ready-to-deploy `vLLM` / `SGLang` / `LMCache` configuration patch and CI regression gate (`action.yml`).
-4. Before/after TTFT, prefix hit rate, and monthly GPU/API spend comparison report.
+2. Direct fix PR (canonicalizing tool definitions, Postgres/DynamoDB JSON history serialization, volatile headers, and cache breakpoints).
+3. Storage-tier bandwidth and VRAM sizing analysis using `kvbytepack roi` calibrated against the client's model geometry and concurrency.
+4. Ready-to-deploy `vLLM` / `SGLang` / `LMCache` configuration patch and CI regression gate (`action.yml`).
+5. Before/after TTFT, prefix hit rate, and monthly GPU/API spend comparison report.
 
-Booking link: [TODO: insert scheduling link or contact email]
+Booking contact: [mephistiya@gmail.com](mailto:mephistiya@gmail.com?subject=KVBytePack%20Cache%20Audit) (send 10 redacted turns for a free diagnostic)
 
 ## 3. Enterprise GPU `.kvpack` Runtime (From $2,000 / month)
 
@@ -35,4 +38,4 @@ Commercial license for teams offloading large KV volumes to NVMe, S3, or tiered 
 - Node-based or cluster-tier annual licensing with commercial support SLA; evaluation benchmarks are available under mutual NDA.
 - Note on current validation boundary: published open-source measurements cover CPU BF16 records on Qwen models and isolated H100 component/MP prototypes; customer target hardware and FP8/BF16 workloads are validated during onboarding.
 
-Enterprise inquiries: [TODO: insert contact email]
+Enterprise inquiries: [mephistiya@gmail.com](mailto:mephistiya@gmail.com?subject=KVBytePack%20Enterprise%20GPU%20Runtime)

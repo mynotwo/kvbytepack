@@ -8,3 +8,5 @@ NOTICE-REVIEW.md
 build/
 *.so
 *.pyd
+dist/
+.local-gtm/

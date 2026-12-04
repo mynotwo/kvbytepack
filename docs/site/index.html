@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KVBytePack | Find and fix what breaks your LLM prompt cache</title>
+<style>
+  :root {
+    --bg: #fafafa;
+    --surface: #ffffff;
+    --ink: #111827;
+    --muted: #4b5563;
+    --border: #e5e7eb;
+    --accent: #0f172a;
+    --blue: #1d4ed8;
+    --green: #047857;
+    --green-bg: #ecfdf5;
+    --red: #b91c1c;
+    --red-bg: #fef2f2;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--sans); color: var(--ink); background: var(--bg); line-height: 1.55; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 24px; border-bottom: 1px solid var(--border); gap: 16px; flex-wrap: wrap; }
+  .brand { font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+  nav { display: flex; gap: 18px; font-size: 14px; }
+  nav a { color: var(--muted); text-decoration: none; }
+  nav a:hover { color: var(--ink); }
+  .hero { padding: 44px 0 32px; }
+  h1 { font-size: clamp(28px, 4.4vw, 42px); line-height: 1.15; letter-spacing: -0.03em; margin: 0 0 16px; max-width: 780px; }
+  .lead { font-size: 18px; color: var(--muted); max-width: 720px; margin: 0 0 24px; }
+  .cmd-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #0f172a; color: #f8fafc; padding: 14px 18px; border-radius: 8px; font-family: var(--mono); font-size: 14px; max-width: 660px; overflow-x: auto; }
+  .btn-copy { background: #334155; color: #f8fafc; border: 0; border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer; font-family: var(--sans); white-space: nowrap; }
+  .btn-copy:hover { background: #475569; }
+  .cta-row { display: flex; gap: 12px; margin-top: 20px; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 11px 18px; border-radius: 8px; font-size: 14px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); }
+  .btn-primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .btn-secondary { background: var(--surface); color: var(--ink); }
+  section { margin-top: 48px; }
+  h2 { font-size: 22px; letter-spacing: -0.02em; margin: 0 0 12px; }
+  .sub { color: var(--muted); font-size: 15px; margin: 0 0 20px; }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 22px; }
+  .calc-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; margin-bottom: 20px; }
+  label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 6px; text-transform: uppercase; letter-spacing: 0.03em; }
+  select, input { width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 6px; font-size: 14px; background: #fff; color: var(--ink); }
+  .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+  .kpi { border: 1px solid var(--border); border-radius: 8px; padding: 14px; background: #fcfcfd; }
+  .kpi-label { font-size: 12px; color: var(--muted); }
+  .kpi-val { font-size: 24px; font-weight: 700; margin-top: 4px; font-family: var(--mono); }
+  .kpi-bad { background: var(--red-bg); border-color: #fecaca; color: var(--red); }
+  .kpi-good { background: var(--green-bg); border-color: #a7f3d0; color: var(--green); }
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; font-size: 14px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: #f3f4f6; font-weight: 600; font-size: 13px; }
+  code { font-family: var(--mono); font-size: 12px; background: #f3f4f6; padding: 2px 5px; border-radius: 4px; }
+  .tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
+  .tier { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between; }
+  .tier h3 { margin: 0 0 6px; font-size: 17px; }
+  .price { font-size: 22px; font-weight: 700; margin: 0 0 12px; }
+  .tier ul { padding-left: 18px; margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+  .tier li { margin-bottom: 6px; }
+  footer { margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted); font-size: 13px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">KVBytePack</div>
+    <nav>
+      <a href="#calculator">Waste calculator</a>
+      <a href="#cases">Case studies</a>
+      <a href="#pricing">Pricing</a>
+      <a href="https://github.com/mynotwo/kvbytepack">GitHub</a>
+    </nav>
+  </header>
+
+  <section class="hero">
+    <h1>Find the exact byte breaking your LLM prompt cache.</h1>
+    <p class="lead">
+      Agent loops resend thousands of system and tool tokens every turn. A single changing timestamp, shuffled tool list, or Postgres JSONB key reorder drops cache hits to 0%. KVBytePack audits traces in seconds, stabilizes prefixes, and models self-hosted GPU KV offload savings.
+    </p>
+    <div class="cmd-box">
+      <span id="install-cmd">pip install kvbytepack &amp;&amp; kvbytepack audit --demo</span>
+      <button class="btn-copy" onclick="copyCmd()">Copy</button>
+    </div>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="mailto:mephistiya@gmail.com?subject=Free%2010-Turn%20KVBytePack%20Cache%20Audit&body=Hi%20Audrey%2C%0A%0AWe%20want%20a%20free%2010-turn%20redacted%20trace%20audit.%0AModel%20/%20stack%3A%20%0AMonthly%20spend%20range%3A%20">Send 10 redacted turns for a free audit</a>
+      <a class="btn btn-secondary" href="https://github.com/mynotwo/kvbytepack/blob/main/docs/case-studies/real-world-cache-bugs.md">Read 4 real-world reproductions</a>
+    </div>
+  </section>
+
+  <section id="calculator">
+    <h2>Prompt Cache Waste &amp; Audit Payback Calculator</h2>
+    <p class="sub">Estimate monthly uncached prefill waste assuming an 85% achievable hit rate after prefix stabilization.</p>
+    <div class="panel">
+      <div class="calc-grid">
+        <div>
+          <label for="model">Model</label>
+          <select id="model" onchange="recalc()">
+            <option value="claude-sonnet-4" selected>Claude Sonnet 4 ($3.00 / $0.30 per 1M)</option>
+            <option value="claude-opus-4">Claude Opus 4 ($15.00 / $1.50 per 1M)</option>
+            <option value="gpt-5">GPT-5 ($1.25 / $0.125 per 1M)</option>
+            <option value="gpt-4o">GPT-4o ($2.50 / $1.25 per 1M)</option>
+            <option value="vllm-h100-70b">Self-hosted 70B H100 ($0.45 / $0.04 per 1M eq.)</option>
+          </select>
+        </div>
+        <div>
+          <label for="reqs">Requests / day</label>
+          <input id="reqs" type="number" min="100" step="500" value="25000" oninput="recalc()">
+        </div>
+        <div>
+          <label for="tokens">Avg prefix tokens / req</label>
+          <input id="tokens" type="number" min="500" step="500" value="8000" oninput="recalc()">
+        </div>
+        <div>
+          <label for="hit">Observed hit rate (%)</label>
+          <input id="hit" type="number" min="0" max="95" step="5" value="10" oninput="recalc()">
+        </div>
+      </div>
+      <div class="kpi-grid">
+        <div class="kpi kpi-bad">
+          <div class="kpi-label">Estimated waste / month</div>
+          <div class="kpi-val" id="out-month">$0</div>
+        </div>
+        <div class="kpi kpi-good">
+          <div class="kpi-label">Recoverable / year</div>
+          <div class="kpi-val" id="out-year">$0</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">$2,500 audit sprint payback</div>
+          <div class="kpi-val" id="out-payback">0 days</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="cases">
+    <h2>Four verified cache-buster reproductions</h2>
+    <p class="sub">Synthetic multi-turn reproductions modeled on public GitHub issues as of December 2026, scaled to 5,000 requests/day. Source script: <code>examples/cache_audit/repro_real_patterns.py</code>.</p>
+    <table>
+      <thead>
+        <tr>
+          <th>Issue pattern</th>
+          <th>Before</th>
+          <th>After</th>
+          <th>Detected cause</th>
+          <th>Waste at 5k req/day</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><a href="https://github.com/vercel/ai/issues/25698">vercel/ai#25698</a> Postgres JSONB key reorder</td>
+          <td>45.75%</td>
+          <td>74.94%</td>
+          <td><code>UNSTABLE_JSON_KEY_ORDER</code></td>
+          <td>$257.84 / mo</td>
+        </tr>
+        <tr>
+          <td><a href="https://github.com/yc-software/qm/issues/4327">yc-software/qm#4327</a> Sliding window trim</td>
+          <td>73.29%</td>
+          <td>79.28%</td>
+          <td><code>MUTATED_HISTORY_PREFIX</code></td>
+          <td>$65.96 / mo</td>
+        </tr>
+        <tr>
+          <td><a href="https://github.com/Urcra/silt/issues/562">Urcra/silt#562</a> Volatile system header</td>
+          <td>0.00%</td>
+          <td>84.69%</td>
+          <td><code>DYNAMIC_TIMESTAMP_IN_PREFIX</code>, <code>VOLATILE_ID_IN_PREFIX</code></td>
+          <td>$841.79 / mo</td>
+        </tr>
+        <tr>
+          <td><a href="https://github.com/tangency-labs/solidcraft/issues/26168">solidcraft#26168</a> / <a href="https://github.com/mediajunkie/piper-morgan-product/issues/2145">piper-morgan#2145</a></td>
+          <td>0.00%</td>
+          <td>85.15%</td>
+          <td><code>MISSING_ANTHROPIC_CACHE_CONTROL</code></td>
+          <td>$810.86 / mo</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section id="pricing">
+    <h2>Open core and commercial services</h2>
+    <p class="sub">Run the open-source CLI free under Apache-2.0, or book a fixed-price audit sprint backed by a 3x annualized savings guarantee.</p>
+    <div class="tiers">
+      <div class="tier">
+        <div>
+          <h3>Open Source CLI</h3>
+          <p class="price">$0</p>
+          <ul>
+            <li><code>kvbytepack audit</code>, <code>fix</code>, <code>proxy</code>, <code>roi</code></li>
+            <li>GitHub Action CI regression gate</li>
+            <li>CPU byte-exact KV codec (Apache-2.0)</li>
+          </ul>
+        </div>
+        <a class="btn btn-secondary" href="https://github.com/mynotwo/kvbytepack">Install from GitHub</a>
+      </div>
+      <div class="tier">
+        <div>
+          <h3>Cache Audit Sprint</h3>
+          <p class="price">$2,000–$5,000</p>
+          <ul>
+            <li>5-day production trace &amp; vLLM/SGLang audit</li>
+            <li>Direct fix PR + CI cache gate</li>
+            <li>Free if annualized savings &lt; 3x fee</li>
+          </ul>
+        </div>
+        <a class="btn btn-primary" href="mailto:mephistiya@gmail.com?subject=Book%20KVBytePack%20Cache%20Audit%20Sprint">Book audit sprint</a>
+      </div>
+      <div class="tier">
+        <div>
+          <h3>Pro / Team &amp; GPU Runtime</h3>
+          <p class="price">$49–$2,000+ / mo</p>
+          <ul>
+            <li>Team Slack alerts &amp; shared cache policies ($49–$249/mo)</li>
+            <li>CUDA 12/13 nvCOMP <code>.kvpack</code> wheels for S3/NVMe KV offload ($2,000+/mo)</li>
+          </ul>
+        </div>
+        <a class="btn btn-secondary" href="https://github.com/mynotwo/kvbytepack/blob/main/docs/commercial.md">View commercial terms</a>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <span>Built by Audrey Mao (mynotwo). Apache-2.0 open core.</span>
+    <span>Contact: <a href="mailto:mephistiya@gmail.com">mephistiya@gmail.com</a></span>
+  </footer>
+</div>
+<script>
+const RATES = {
+  "claude-sonnet-4": [3.00, 0.30],
+  "claude-opus-4": [15.00, 1.50],
+  "gpt-5": [1.25, 0.125],
+  "gpt-4o": [2.50, 1.25],
+  "vllm-h100-70b": [0.45, 0.04]
+};
+function recalc() {
+  const [inRate, readRate] = RATES[document.getElementById("model").value];
+  const reqs = Math.max(0, Number(document.getElementById("reqs").value) || 0);
+  const tokens = Math.max(0, Number(document.getElementById("tokens").value) || 0);
+  const obsHit = Math.min(0.95, Math.max(0, (Number(document.getElementById("hit").value) || 0) / 100));
+  const targetHit = Math.max(obsHit, 0.85);
+  const recoverableFrac = targetHit - obsHit;
+  const monthlyWaste = reqs * 30 * (tokens / 1e6) * recoverableFrac * (inRate - readRate);
+  const yearlyWaste = monthlyWaste * 12;
+  const dailySavings = monthlyWaste / 30;
+  const paybackDays = dailySavings > 0 ? Math.ceil(2500 / dailySavings) : 0;
+  document.getElementById("out-month").textContent = "$" + Math.round(monthlyWaste).toLocaleString();
+  document.getElementById("out-year").textContent = "$" + Math.round(yearlyWaste).toLocaleString();
+  document.getElementById("out-payback").textContent = dailySavings > 0 ? paybackDays + " days" : "N/A";
+}
+function copyCmd() {
+  const txt = document.getElementById("install-cmd").textContent;
+  navigator.clipboard.writeText(txt).then(() => {
+    const btn = document.querySelector(".btn-copy");
+    btn.textContent = "Copied";
+    setTimeout(() => { btn.textContent = "Copy"; }, 1500);
+  });
+}
+recalc();
+</script>
+</body>
+</html>

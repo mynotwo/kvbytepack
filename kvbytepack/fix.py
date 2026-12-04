@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import re
 from typing import Any, Dict, List, Sequence, Tuple
 
@@ -195,12 +196,100 @@ def _ensure_anthropic_cache_control(payload: Dict[str, Any]) -> bool:
     return applied
 
 
+def _canonicalize_json_string(raw_str: str) -> str:
+    stripped = raw_str.strip()
+    if not stripped.startswith(("{", "[")):
+        return raw_str
+    try:
+        parsed = json.loads(stripped)
+    except json.JSONDecodeError:
+        return raw_str
+    if not isinstance(parsed, (dict, list)):
+        return raw_str
+    return json.dumps(
+        _sort_keys_recursive(parsed),
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
+def _canonicalize_history_item(item: Any) -> Any:
+    if not isinstance(item, dict):
+        return item
+    out = dict(item)
+    role = out.get("role")
+    if role == "tool" and isinstance(out.get("content"), str):
+        out["content"] = _canonicalize_json_string(out["content"])
+    elif role == "tool" and isinstance(out.get("content"), (dict, list)):
+        out["content"] = _sort_keys_recursive(out["content"])
+
+    if out.get("type") == "function_call" and isinstance(out.get("arguments"), str):
+        out["arguments"] = _canonicalize_json_string(out["arguments"])
+    if out.get("type") == "function_call_output":
+        val = out.get("output")
+        if isinstance(val, str):
+            out["output"] = _canonicalize_json_string(val)
+        elif isinstance(val, (dict, list)):
+            out["output"] = _sort_keys_recursive(val)
+
+    tool_calls = out.get("tool_calls")
+    if isinstance(tool_calls, list):
+        new_calls = []
+        for tc in tool_calls:
+            if isinstance(tc, dict):
+                tc_copy = dict(tc)
+                fn = tc_copy.get("function")
+                if isinstance(fn, dict):
+                    fn_copy = dict(fn)
+                    if isinstance(fn_copy.get("arguments"), str):
+                        fn_copy["arguments"] = _canonicalize_json_string(fn_copy["arguments"])
+                    tc_copy["function"] = _sort_keys_recursive(fn_copy)
+                new_calls.append(_sort_keys_recursive(tc_copy))
+            else:
+                new_calls.append(tc)
+        out["tool_calls"] = new_calls
+
+    content = out.get("content")
+    if isinstance(content, list):
+        new_blocks = []
+        for block in content:
+            if isinstance(block, dict):
+                b_copy = dict(block)
+                b_type = b_copy.get("type")
+                if b_type == "tool_use" and isinstance(b_copy.get("input"), (dict, list)):
+                    b_copy["input"] = _sort_keys_recursive(b_copy["input"])
+                elif b_type == "tool_result":
+                    res_val = b_copy.get("content")
+                    if isinstance(res_val, str):
+                        b_copy["content"] = _canonicalize_json_string(res_val)
+                    elif isinstance(res_val, (dict, list)):
+                        b_copy["content"] = _sort_keys_recursive(res_val)
+                new_blocks.append(b_copy)
+            else:
+                new_blocks.append(block)
+        out["content"] = new_blocks
+    return out
+
+
+def _canonicalize_history_json(payload: Dict[str, Any], provider: str) -> bool:
+    key = "input" if provider == "openai_responses" else "messages"
+    items = payload.get(key)
+    if not isinstance(items, list):
+        return False
+    updated = [_canonicalize_history_item(item) for item in items]
+    if json.dumps(updated, ensure_ascii=False) != json.dumps(items, ensure_ascii=False):
+        payload[key] = updated
+        return True
+    return False
+
+
 def stabilize_request(
     payload: Dict[str, Any],
     *,
     provider: str = "auto",
     add_cache_control: bool = False,
     hoist_volatile: bool = True,
+    sort_history_json: bool = True,
 ) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
     """Return a deep-copied, cache-stabilized request payload and list of changes."""
     fixed = copy.deepcopy(payload)
@@ -210,7 +299,7 @@ def stabilize_request(
     tools = fixed.get("tools")
     if isinstance(tools, list) and tools:
         sorted_tools = [_sort_keys_recursive(t) for t in sorted(tools, key=_tool_sort_key)]
-        if sorted_tools != tools:
+        if json.dumps(sorted_tools, ensure_ascii=False) != json.dumps(tools, ensure_ascii=False):
             fixed["tools"] = sorted_tools
             changes.append(
                 {
@@ -230,6 +319,14 @@ def stabilize_request(
                     "detail": "Moved dynamic timestamp/ID lines from system prefix to trailing user context.",
                 }
             )
+
+    if sort_history_json and _canonicalize_history_json(fixed, resolved_provider):
+        changes.append(
+            {
+                "action": "canonicalize_history_json",
+                "detail": "Sorted JSON keys inside tool-call inputs, arguments, and tool outputs.",
+            }
+        )
 
     view = extract_request_view(fixed)
     should_add_cc = add_cache_control or (
@@ -255,6 +352,7 @@ def fix_trace(
     provider: str = "auto",
     add_cache_control: bool = False,
     hoist_volatile: bool = True,
+    sort_history_json: bool = True,
 ) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
     """Stabilize every request in a trace and return (fixed_records, summary)."""
     fixed_records: List[Dict[str, Any]] = []
@@ -267,6 +365,7 @@ def fix_trace(
                 provider=provider,
                 add_cache_control=add_cache_control,
                 hoist_volatile=hoist_volatile,
+                sort_history_json=sort_history_json,
             )
             new_rec["request"] = fixed_req
         else:
@@ -275,6 +374,7 @@ def fix_trace(
                 provider=provider,
                 add_cache_control=add_cache_control,
                 hoist_volatile=hoist_volatile,
+                sort_history_json=sort_history_json,
             )
             new_rec = fixed_req
         fixed_records.append(new_rec)

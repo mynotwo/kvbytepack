@@ -98,9 +98,12 @@ Add `uses: mynotwo/kvbytepack@v0.3.0` (see [`action.yml`](action.yml)) to fail p
 | **Open Source (Apache-2.0)** | `kvbytepack` CLI (`audit`, `fix`, `proxy`, `roi`), GitHub Action, CPU byte-exact KV codec | Free |
 | **Pro / Team Cloud** | Hosted multi-project cache dashboard, Slack/webhook regression alerts, policy packs | $49–$249 / month |
 | **GPU `.kvpack` Engine (Enterprise)** | CUDA 12/13 nvCOMP batch decompression + byte-merge wheels for vLLM / SGLang / LMCache | From $2,000 / month |
-| **vLLM / SGLang KV Cache Audit** | Fixed-scope 1-week production trace & cluster topology tuning engagement | $2,500–$5,000 flat |
+| **Prompt & KV Cache Audit Sprint** | 5-day trace audit, fix PR, and vLLM/SGLang/LMCache tuning (free if < 3x annualized ROI) | $2,000–$5,000 flat |
 
-See [docs/commercial.md](docs/commercial.md) for scope and licensing details, and [docs/roadmap-30d.md](docs/roadmap-30d.md) for the release roadmap.
+- [Live calculator and product page](https://mynotwo.github.io/kvbytepack/)
+- [Four real-world prompt-cache failure reproductions](docs/case-studies/real-world-cache-bugs.md)
+- [Commercial scope, 3x ROI guarantee, and licensing](docs/commercial.md)
+- [30-day launch roadmap](docs/roadmap-30d.md)
 
 ## Research and byte-exact codec (`v0.2-research`)
 
