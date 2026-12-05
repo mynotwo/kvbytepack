@@ -87,7 +87,7 @@
     </div>
     <div class="cta-row">
       <a class="btn btn-primary" href="mailto:mephistiya@gmail.com?subject=Free%2010-Turn%20KVBytePack%20Cache%20Audit&body=Hi%20Audrey%2C%0A%0AWe%20want%20a%20free%2010-turn%20redacted%20trace%20audit.%0AModel%20/%20stack%3A%20%0AMonthly%20spend%20range%3A%20">Send 10 redacted turns for a free audit</a>
-      <a class="btn btn-secondary" href="https://github.com/mynotwo/kvbytepack/blob/main/docs/case-studies/real-world-cache-bugs.md">Read 4 real-world reproductions</a>
+      <a class="btn btn-secondary" href="https://github.com/mynotwo/kvbytepack/blob/main/docs/case-studies/real-world-cache-bugs.md">Read 5 real-world reproductions</a>
     </div>
   </section>
 
@@ -137,7 +137,7 @@
   </section>
 
   <section id="cases">
-    <h2>Four verified cache-buster reproductions</h2>
+    <h2>Five verified cache-buster reproductions</h2>
     <p class="sub">Synthetic multi-turn reproductions modeled on public GitHub issues as of December 2026, scaled to 5,000 requests/day. Source script: <code>examples/cache_audit/repro_real_patterns.py</code>.</p>
     <table>
       <thead>
@@ -177,6 +177,13 @@
           <td>85.15%</td>
           <td><code>MISSING_ANTHROPIC_CACHE_CONTROL</code></td>
           <td>$810.86 / mo</td>
+        </tr>
+        <tr>
+          <td><a href="https://github.com/agno-agi/agno/issues/9094">agno-agi/agno#9094</a> <code>add_datetime_to_context</code> in system</td>
+          <td>0.00%</td>
+          <td>84.79%</td>
+          <td><code>DYNAMIC_TIMESTAMP_IN_PREFIX</code></td>
+          <td>$1,073.14 / mo</td>
         </tr>
       </tbody>
     </table>

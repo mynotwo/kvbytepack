@@ -223,12 +223,50 @@ def build_pattern_4_missing_cache_control() -> List[Dict[str, Any]]:
     return records
 
 
+def build_pattern_5_agno_datetime() -> List[Dict[str, Any]]:
+    """Modeled on agno-agi/agno#9094: add_datetime_to_context=True renders microsecond timestamp in system."""
+    records: List[Dict[str, Any]] = []
+    tools = copy.deepcopy(_TOOL_DEFINITIONS[:8])
+    tools[-1]["cache_control"] = {"type": "ephemeral"}
+    history: List[Dict[str, str]] = []
+
+    for turn in range(8):
+        if turn > 0:
+            history.append({"role": "user", "content": f"Summarize customer ticket #{turn - 1}."})
+            history.append({"role": "assistant", "content": f"Ticket #{turn - 1} categorized and logged."})
+        sys_text = (
+            _STATIC_SYSTEM_GUIDE
+            + f"\n\n<additional_information>\n- The current time is 2026-12-04 15:20:{turn:02d}.{123456 + turn * 111111}.\n</additional_information>"
+        )
+        messages = [*copy.deepcopy(history), {"role": "user", "content": f"Summarize customer ticket #{turn}."}]
+        static_write_tok = (len(sys_text) + len(json.dumps(tools))) // 4
+        msg_tok = len(json.dumps(messages)) // 4
+        records.append(
+            {
+                "session_id": "pattern-agno-datetime",
+                "request": {
+                    "model": "claude-sonnet-4-20250514",
+                    "system": [{"type": "text", "text": sys_text, "cache_control": {"type": "ephemeral"}}],
+                    "tools": tools,
+                    "messages": messages,
+                },
+                "usage": {
+                    "input_tokens": msg_tok,
+                    "cache_read_input_tokens": 0,
+                    "cache_creation_input_tokens": static_write_tok,
+                },
+            }
+        )
+    return records
+
+
 def run_all() -> List[Dict[str, Any]]:
     cases = [
         ("vercel/ai#25698 (Postgres jsonb key order)", build_pattern_1_postgres_jsonb(), True),
         ("yc-software/qm#4327 (Sliding window trim)", build_pattern_2_sliding_window(), False),
         ("Urcra/silt#562 (Volatile system header)", build_pattern_3_volatile_header(), True),
         ("solidcraft#26168 / piper-morgan#2145 (Missing cache_control)", build_pattern_4_missing_cache_control(), True),
+        ("agno-agi/agno#9094 (add_datetime_to_context in system)", build_pattern_5_agno_datetime(), True),
     ]
     rows: List[Dict[str, Any]] = []
     for label, records, fixable in cases:
