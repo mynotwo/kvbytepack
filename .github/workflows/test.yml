@@ -22,8 +22,21 @@ jobs:
         run: |
           python -m venv "$RUNNER_TEMP/zerodep-venv"
           "$RUNNER_TEMP/zerodep-venv/bin/pip" install --no-deps .
-          "$RUNNER_TEMP/zerodep-venv/bin/python" -c "import importlib.util, kvbytepack; assert importlib.util.find_spec('numpy') is None; report = kvbytepack.audit_records([{'session_id':'s','request':{'model':'gpt-4o','messages':[{'role':'user','content':'hi'}]}}]); assert report.total_requests == 1"
-          "$RUNNER_TEMP/zerodep-venv/bin/python" -c "import kvbytepack\ntry:\n    _ = kvbytepack.zip_tensor\n    raise AssertionError('Expected ImportError')\nexcept ImportError as exc:\n    assert 'kvbytepack[codec]' in str(exc)"
+          "$RUNNER_TEMP/zerodep-venv/bin/python" - <<'PY'
+          import importlib.util
+          import kvbytepack
+
+          assert importlib.util.find_spec("numpy") is None
+          report = kvbytepack.audit_records(
+              [{"session_id": "s", "request": {"model": "gpt-4o", "messages": [{"role": "user", "content": "hi"}]}}]
+          )
+          assert report.total_requests == 1
+          try:
+              _ = kvbytepack.zip_tensor
+              raise AssertionError("Expected ImportError")
+          except ImportError as exc:
+              assert "kvbytepack[codec]" in str(exc)
+          PY
           "$RUNNER_TEMP/zerodep-venv/bin/python" -m kvbytepack.cli audit --demo > /dev/null
           "$RUNNER_TEMP/zerodep-venv/bin/kvbytepack" audit --demo > /dev/null
           "$RUNNER_TEMP/zerodep-venv/bin/kvbytepack" fix --demo --verify > /dev/null
