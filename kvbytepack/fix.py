@@ -173,7 +173,42 @@ def _hoist_volatile_system(payload: Dict[str, Any], provider: str) -> List[str]:
     return hoisted
 
 
+_ANTHROPIC_MAX_BREAKPOINTS = 4
+
+
+def _count_cache_control(obj: Any) -> int:
+    if isinstance(obj, dict):
+        count = 1 if "cache_control" in obj else 0
+        return count + sum(_count_cache_control(v) for v in obj.values())
+    if isinstance(obj, list):
+        return sum(_count_cache_control(item) for item in obj)
+    return 0
+
+
+def _stamp_anthropic_blocks(blocks: List[Any]) -> bool:
+    for block in reversed(blocks):
+        if not isinstance(block, dict):
+            continue
+        btype = block.get("type")
+        if btype in ("thinking", "redacted_thinking"):
+            continue
+        if btype == "text" and not block.get("text"):
+            continue
+        if "cache_control" in block:
+            return False
+        block["cache_control"] = {"type": "ephemeral"}
+        return True
+    return False
+
+
 def _ensure_anthropic_cache_control(payload: Dict[str, Any]) -> bool:
+    used = sum(
+        _count_cache_control(payload.get(k))
+        for k in ("system", "tools", "messages")
+    )
+    if used >= _ANTHROPIC_MAX_BREAKPOINTS:
+        return False
+
     applied = False
     sys_val = payload.get("system")
     if isinstance(sys_val, str) and sys_val:
@@ -181,14 +216,15 @@ def _ensure_anthropic_cache_control(payload: Dict[str, Any]) -> bool:
             {"type": "text", "text": sys_val, "cache_control": {"type": "ephemeral"}}
         ]
         applied = True
+        used += 1
     elif isinstance(sys_val, list) and sys_val:
         has_sys_cc = any(isinstance(b, dict) and "cache_control" in b for b in sys_val)
-        if not has_sys_cc and isinstance(sys_val[-1], dict):
-            sys_val[-1]["cache_control"] = {"type": "ephemeral"}
+        if not has_sys_cc and _stamp_anthropic_blocks(sys_val):
             applied = True
+            used += 1
 
     tools = payload.get("tools")
-    if isinstance(tools, list) and tools and isinstance(tools[-1], dict):
+    if used < _ANTHROPIC_MAX_BREAKPOINTS and isinstance(tools, list) and tools and isinstance(tools[-1], dict):
         has_tool_cc = any(isinstance(t, dict) and "cache_control" in t for t in tools)
         if not has_tool_cc:
             tools[-1]["cache_control"] = {"type": "ephemeral"}

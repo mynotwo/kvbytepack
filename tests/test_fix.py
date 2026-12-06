@@ -100,3 +100,36 @@ def test_fix_canonicalizes_postgres_jsonb_history_round_trip():
     assert after.observed_hit_rate > 0.4
     assert after.findings[1].observed_cached_tokens >= 80
 
+
+def test_fix_respects_anthropic_four_breakpoint_ceiling_and_skips_thinking():
+    payload = {
+        "model": "claude-sonnet-4",
+        "system": [
+            {"type": "text", "text": "Static block"},
+            {"type": "thinking", "thinking": "hidden"},
+        ],
+        "tools": [{"name": "tool_a", "input_schema": {"type": "object"}}],
+        "messages": [
+            {"role": "user", "content": [{"type": "text", "text": "u1", "cache_control": {"type": "ephemeral"}}]},
+            {"role": "user", "content": [{"type": "text", "text": "u2", "cache_control": {"type": "ephemeral"}}]},
+            {"role": "user", "content": [{"type": "text", "text": "u3", "cache_control": {"type": "ephemeral"}}]},
+            {"role": "user", "content": [{"type": "text", "text": "u4", "cache_control": {"type": "ephemeral"}}]},
+        ],
+    }
+    capped, changes = stabilize_request(payload, provider="anthropic", add_cache_control=True)
+    assert not any(c["action"] == "add_anthropic_cache_control" for c in changes)
+    assert "cache_control" not in capped["system"][0]
+
+    payload_headroom = {
+        "model": "claude-sonnet-4",
+        "system": [
+            {"type": "text", "text": "Static block"},
+            {"type": "thinking", "thinking": "hidden"},
+        ],
+        "messages": [{"role": "user", "content": "hello"}],
+    }
+    fixed, changes2 = stabilize_request(payload_headroom, provider="anthropic", add_cache_control=True)
+    assert any(c["action"] == "add_anthropic_cache_control" for c in changes2)
+    assert fixed["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert "cache_control" not in fixed["system"][1]
+

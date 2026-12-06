@@ -12,6 +12,6 @@ recursive-include results/aibrix_layout/model_capture *.npz *.txt PYTHON-LICENSE
 recursive-include results/cpu_optimization *.csv *.json *.py
 recursive-include results/cpu_context_reuse *.csv *.json *.py
 recursive-include results/cpu_decode *.csv *.json
-include kvbytepack/_decode.c setup.py
+include kvbytepack/_decode.c kvbytepack/py.typed setup.py
 recursive-include docs/assets kv-cost-tradeoff.png kv-cost-tradeoff.svg
 recursive-include results/cost_model *.csv *.json

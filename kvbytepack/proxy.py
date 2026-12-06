@@ -1,7 +1,7 @@
-"""Zero-dependency local HTTP proxy with real-time prefix audit and auto-fix."""
+"""Zero-dependency local HTTP proxy with real-time prefix audit, trace capture, and auto-fix."""
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, OrderedDict
 from datetime import datetime, timezone
 import hashlib
 import http.client
@@ -13,6 +13,7 @@ import threading
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlsplit
 
+from ._dashboard import _DASHBOARD_HTML
 from .audit import (
     RequestView,
     _achievable_prefix_tokens,
@@ -163,59 +164,6 @@ class TelemetryStore:
             self._conn.close()
 
 
-_DASHBOARD_HTML = """<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>KVBytePack Proxy Dashboard</title>
-<style>
-  body { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; margin: 24px; color: #111827; background: #f9fafb; }
-  h1 { font-size: 20px; margin-bottom: 4px; }
-  .sub { color: #4b5563; font-size: 13px; margin-bottom: 20px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 20px; }
-  .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 14px; }
-  .label { font-size: 12px; color: #6b7280; }
-  .value { font-size: 22px; font-weight: 600; margin-top: 4px; }
-  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 13px; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid #e5e7eb; }
-  th { background: #f3f4f6; font-weight: 600; }
-  code { background: #f3f4f6; padding: 1px 4px; border-radius: 4px; font-size: 12px; }
-</style>
-</head>
-<body>
-  <h1>KVBytePack Cache Proxy</h1>
-  <div class="sub">Local prefix-stability telemetry and cost savings</div>
-  <div class="grid" id="cards"></div>
-  <table>
-    <thead><tr><th>Time (UTC)</th><th>Session</th><th>Model</th><th>Cached / Input</th><th>Breaks</th><th>Wasted</th><th>Saved</th></tr></thead>
-    <tbody id="rows"></tbody>
-  </table>
-<script>
-async function refresh() {
-  const res = await fetch('/_kvbytepack/api/stats');
-  const d = await res.json();
-  document.getElementById('cards').innerHTML = [
-    ['Requests', d.total_requests],
-    ['Observed Hit Rate', (d.observed_hit_rate * 100).toFixed(1) + '%'],
-    ['Achievable Hit Rate', (d.achievable_hit_rate * 100).toFixed(1) + '%'],
-    ['Wasted (USD)', '$' + d.wasted_usd.toFixed(4)],
-    ['Saved (USD)', '$' + d.saved_usd.toFixed(4)]
-  ].map(([k, v]) => `<div class="card"><div class="label">${k}</div><div class="value">${v}</div></div>`).join('');
-  document.getElementById('rows').innerHTML = d.recent_events.map(e =>
-    `<tr><td>${e.created_at.slice(11,19)}</td><td>${e.session_id}</td><td>${e.model}</td>` +
-    `<td>${e.observed_cached_tokens} / ${e.input_tokens}</td>` +
-    `<td>${(e.break_codes || []).map(c => '<code>' + c + '</code>').join(' ') || '-'}</td>` +
-    `<td>$${e.wasted_usd.toFixed(4)}</td><td>$${e.saved_usd.toFixed(4)}</td></tr>`
-  ).join('');
-}
-refresh();
-setInterval(refresh, 2000);
-</script>
-</body>
-</html>
-"""
-
-
 def _parse_sse_usage(raw_bytes: bytes) -> Dict[str, Any]:
     merged: Dict[str, Any] = {}
     for line in raw_bytes.decode("utf-8", errors="ignore").splitlines():
@@ -261,13 +209,28 @@ def _prefix_hash(view: RequestView) -> str:
 
 
 class _ProxyState:
-    def __init__(self, upstream_url: str, auto_fix: bool, store: TelemetryStore) -> None:
+    def __init__(
+        self,
+        upstream_url: str,
+        auto_fix: bool,
+        store: TelemetryStore,
+        *,
+        max_sessions: int = 2048,
+        upstream_timeout: float = 120.0,
+        record_trace_path: Optional[str | Path] = None,
+    ) -> None:
+        if max_sessions < 1:
+            raise ValueError("max_sessions must be >= 1")
         self.upstream_url = upstream_url
         self.parsed_upstream = urlsplit(upstream_url)
         self.auto_fix = auto_fix
         self.store = store
+        self.max_sessions = max_sessions
+        self.upstream_timeout = upstream_timeout
+        self.record_trace_path = Path(record_trace_path) if record_trace_path else None
         self._lock = threading.Lock()
-        self._prev_raw_by_session: Dict[str, RequestView] = {}
+        self._trace_lock = threading.Lock()
+        self._prev_raw_by_session: "OrderedDict[str, RequestView]" = OrderedDict()
 
     def inspect_and_prepare(
         self, headers: Any, raw_body: bytes
@@ -284,6 +247,9 @@ class _ProxyState:
         with self._lock:
             prev_raw = self._prev_raw_by_session.get(session_id)
             self._prev_raw_by_session[session_id] = raw_view
+            self._prev_raw_by_session.move_to_end(session_id)
+            while len(self._prev_raw_by_session) > self.max_sessions:
+                self._prev_raw_by_session.popitem(last=False)
 
         breaks = _detect_breaks_for_turn(prev_raw, raw_view)
         break_codes = [b.code for b in breaks]
@@ -308,11 +274,24 @@ class _ProxyState:
             "prev_raw": prev_raw,
             "raw_view": raw_view,
             "fwd_view": fwd_view,
+            "fwd_payload": forwarded_payload,
             "break_codes": break_codes,
             "diff_excerpt": diff_excerpt,
             "fixed": bool(changes),
         }
         return fwd_body, ctx
+
+    def append_trace(self, session_id: str, request_payload: Dict[str, Any], usage: Dict[str, Any]) -> None:
+        if self.record_trace_path is None:
+            return
+        line = json.dumps(
+            {"session_id": session_id, "request": request_payload, "usage": usage},
+            ensure_ascii=False,
+        )
+        with self._trace_lock:
+            self.record_trace_path.parent.mkdir(parents=True, exist_ok=True)
+            with self.record_trace_path.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
 
 
 def _make_handler(state: _ProxyState) -> type[BaseHTTPRequestHandler]:
@@ -357,9 +336,13 @@ def _make_handler(state: _ProxyState) -> type[BaseHTTPRequestHandler]:
 
             parsed = state.parsed_upstream
             if parsed.scheme == "https":
-                conn: http.client.HTTPConnection = http.client.HTTPSConnection(parsed.netloc, timeout=120)
+                conn: http.client.HTTPConnection = http.client.HTTPSConnection(
+                    parsed.netloc, timeout=state.upstream_timeout
+                )
             else:
-                conn = http.client.HTTPConnection(parsed.netloc, timeout=120)
+                conn = http.client.HTTPConnection(
+                    parsed.netloc, timeout=state.upstream_timeout
+                )
 
             base_path = parsed.path.rstrip("/")
             target_path = f"{base_path}{self.path}" if base_path else self.path
@@ -371,8 +354,15 @@ def _make_handler(state: _ProxyState) -> type[BaseHTTPRequestHandler]:
                 out_headers["Content-Length"] = str(len(fwd_body))
 
             try:
-                conn.request(method, target_path, body=fwd_body if method == "POST" else None, headers=out_headers)
-                resp = conn.getresponse()
+                try:
+                    conn.request(method, target_path, body=fwd_body if method == "POST" else None, headers=out_headers)
+                    resp = conn.getresponse()
+                except (OSError, http.client.HTTPException) as exc:
+                    self._send_json(
+                        502,
+                        {"error": {"type": "upstream_error", "message": str(exc)}},
+                    )
+                    return
                 ctype = (resp.getheader("Content-Type") or "").lower()
                 is_sse = "text/event-stream" in ctype
 
@@ -395,11 +385,10 @@ def _make_handler(state: _ProxyState) -> type[BaseHTTPRequestHandler]:
                         self.wfile.flush()
                     self.close_connection = True
                     usage = _parse_sse_usage(b"".join(chunks))
+                    if ctx:
+                        self._record(ctx, usage)
                 else:
                     resp_body = resp.read()
-                    self.send_header("Content-Length", str(len(resp_body)))
-                    self.end_headers()
-                    self.wfile.write(resp_body)
                     usage = {}
                     if "application/json" in ctype and resp_body:
                         try:
@@ -408,9 +397,12 @@ def _make_handler(state: _ProxyState) -> type[BaseHTTPRequestHandler]:
                                 usage = parsed_resp["usage"]
                         except (UnicodeDecodeError, json.JSONDecodeError):
                             pass
-
-                if ctx:
-                    self._record(ctx, usage)
+                    if ctx:
+                        self._record(ctx, usage)
+                    self.send_header("Content-Length", str(len(resp_body)))
+                    self.end_headers()
+                    self.wfile.write(resp_body)
+                    self.wfile.flush()
             finally:
                 conn.close()
 
@@ -446,12 +438,13 @@ def _make_handler(state: _ProxyState) -> type[BaseHTTPRequestHandler]:
                 auto_fixed=ctx["fixed"],
                 diff_excerpt=ctx["diff_excerpt"],
             )
+            state.append_trace(ctx["session_id"], ctx["fwd_payload"], usage)
 
     return ProxyHandler
 
 
 class KVProxyServer:
-    """Managed local HTTP proxy server for auditing and stabilizing live LLM traffic."""
+    """Managed local HTTP proxy server for dev auditing, trace capture, and prefix stabilization."""
 
     def __init__(
         self,
@@ -461,9 +454,19 @@ class KVProxyServer:
         upstream_url: str = "https://api.openai.com",
         auto_fix: bool = False,
         db_path: str | Path = ".kvbytepack-proxy.db",
+        max_sessions: int = 2048,
+        upstream_timeout: float = 120.0,
+        record_trace_path: Optional[str | Path] = None,
     ) -> None:
         self.store = TelemetryStore(db_path)
-        self.state = _ProxyState(upstream_url=upstream_url, auto_fix=auto_fix, store=self.store)
+        self.state = _ProxyState(
+            upstream_url=upstream_url,
+            auto_fix=auto_fix,
+            store=self.store,
+            max_sessions=max_sessions,
+            upstream_timeout=upstream_timeout,
+            record_trace_path=record_trace_path,
+        )
         self._httpd = ThreadingHTTPServer((host, port), _make_handler(self.state))
         self.host = host
         self.port = int(self._httpd.server_address[1])
@@ -475,3 +478,9 @@ class KVProxyServer:
         self._httpd.shutdown()
         self._httpd.server_close()
         self.store.close()
+
+    def __enter__(self) -> "KVProxyServer":
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        self.shutdown()

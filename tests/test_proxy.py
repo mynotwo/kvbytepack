@@ -138,3 +138,53 @@ def test_proxy_health_dashboard_audit_and_sse_autofix(tmp_path):
         proxy.shutdown()
         upstream.shutdown()
         upstream.server_close()
+
+
+def test_proxy_bounded_sessions_trace_capture_and_upstream_502(tmp_path):
+    upstream, _ = _start_mock_upstream()
+    upstream_url = f"http://127.0.0.1:{upstream.server_address[1]}"
+    trace_file = tmp_path / "captured.jsonl"
+
+    with KVProxyServer(
+        host="127.0.0.1",
+        port=0,
+        upstream_url=upstream_url,
+        auto_fix=True,
+        db_path=tmp_path / "bounded.db",
+        max_sessions=2,
+        record_trace_path=trace_file,
+    ) as proxy:
+        t = threading.Thread(target=proxy.serve_forever, daemon=True)
+        t.start()
+        base = f"http://127.0.0.1:{proxy.port}"
+
+        for sid in ("s1", "s2", "s3"):
+            status, _ = _post_json(
+                f"{base}/v1/chat/completions",
+                {
+                    "model": "gpt-4o",
+                    "messages": [{"role": "user", "content": f"hello {sid}"}],
+                },
+                headers={"X-KVBytePack-Session": sid},
+            )
+            assert status == 200
+
+        assert list(proxy.state._prev_raw_by_session.keys()) == ["s2", "s3"]
+        lines = trace_file.read_text(encoding="utf-8").splitlines()
+        assert len(lines) == 3
+
+        upstream.shutdown()
+        upstream.server_close()
+        req = urllib.request.Request(
+            f"{base}/v1/chat/completions",
+            data=json.dumps({"model": "gpt-4o", "messages": [{"role": "user", "content": "down"}]}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            urllib.request.urlopen(req, timeout=5)
+            raise AssertionError("Expected HTTP 502 from closed upstream")
+        except urllib.error.HTTPError as err:
+            assert err.code == 502
+            body = json.loads(err.read())
+            assert body["error"]["type"] == "upstream_error"

@@ -9,6 +9,7 @@ import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ._format import BREAK_DESCRIPTIONS, format_json, format_markdown, format_text
+from .adapters import load_trace, normalize_record
 from .pricing import ModelPricing, calculate_input_cost_usd, estimate_tokens, resolve_pricing
 
 VOLATILE_TIMESTAMP_RE = re.compile(
@@ -118,40 +119,11 @@ class RequestView:
     static_prefix_chars: int
 
 
-def load_trace(path: str | Path) -> List[Dict[str, Any]]:
-    """Load JSONL or JSON array trace records from disk."""
-    raw = Path(path).read_text(encoding="utf-8").strip()
-    if not raw:
-        return []
-    if raw.startswith("["):
-        parsed = json.loads(raw)
-        if not isinstance(parsed, list):
-            raise ValueError("JSON trace root must be a list of objects")
-        return [item for item in parsed if isinstance(item, dict)]
-    records: List[Dict[str, Any]] = []
-    for lineno, line in enumerate(raw.splitlines(), start=1):
-        stripped = line.strip()
-        if not stripped:
-            continue
-        obj = json.loads(stripped)
-        if not isinstance(obj, dict):
-            raise ValueError(f"Line {lineno} in trace is not a JSON object")
-        records.append(obj)
-    return records
-
-
-def unwrap_record(record: Dict[str, Any], index: int) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
+def unwrap_record(
+    record: Dict[str, Any], index: int, *, fmt: str = "auto"
+) -> Tuple[str, Dict[str, Any], Dict[str, Any]]:
     """Extract (session_id, request_payload, usage_dict) from a trace record."""
-    payload = record["request"] if isinstance(record.get("request"), dict) else record
-    session_id = str(
-        record.get("session_id") or payload.get("session_id") or record.get("conversation_id") or "default"
-    )
-    usage: Dict[str, Any] = {}
-    if isinstance(record.get("usage"), dict):
-        usage = record["usage"]
-    elif isinstance(record.get("response"), dict) and isinstance(record["response"].get("usage"), dict):
-        usage = record["response"]["usage"]
-    return session_id or f"session-{index}", payload, usage
+    return normalize_record(record, index, fmt=fmt)
 
 
 def detect_provider(payload: Dict[str, Any]) -> str:
@@ -412,7 +384,12 @@ def _achievable_prefix_tokens(
     return min(total_input_tokens, max(observed_cached, estimate_tokens("\n".join(prefix_parts))))
 
 
-def audit_records(records: Sequence[Dict[str, Any]], daily_requests: Optional[int] = None) -> AuditReport:
+def audit_records(
+    records: Sequence[Dict[str, Any]],
+    daily_requests: Optional[int] = None,
+    *,
+    fmt: str = "auto",
+) -> AuditReport:
     """Audit a sequence of LLM trace records for cache invalidation and cost waste."""
     prev_by_session: Dict[str, RequestView] = {}
     turn_counter: Dict[str, int] = Counter()
@@ -422,7 +399,7 @@ def audit_records(records: Sequence[Dict[str, Any]], daily_requests: Optional[in
     total_obs_cost = total_opt_cost = 0.0
 
     for idx, rec in enumerate(records):
-        session_id, payload, usage = unwrap_record(rec, idx)
+        session_id, payload, usage = unwrap_record(rec, idx, fmt=fmt)
         view = extract_request_view(payload)
         turn_idx = turn_counter[session_id]
         turn_counter[session_id] += 1
@@ -479,12 +456,23 @@ def audit_records(records: Sequence[Dict[str, Any]], daily_requests: Optional[in
     )
 
 
+def audit_file(
+    path: str | Path,
+    *,
+    daily_requests: Optional[int] = None,
+    fmt: str = "auto",
+) -> AuditReport:
+    """Load a trace file (JSONL, JSON, Langfuse, or LiteLLM) and run cache audit."""
+    return audit_records(load_trace(path, fmt=fmt), daily_requests=daily_requests, fmt=fmt)
+
+
 __all__ = [
     "AuditReport",
     "BREAK_DESCRIPTIONS",
     "PrefixBreak",
     "RequestView",
     "TurnFinding",
+    "audit_file",
     "audit_records",
     "detect_provider",
     "extract_request_view",

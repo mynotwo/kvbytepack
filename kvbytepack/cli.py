@@ -26,11 +26,11 @@ def _cmd_audit(args: argparse.Namespace) -> int:
     if args.demo:
         records = build_demo_trace()
     elif args.trace:
-        records = load_trace(args.trace)
+        records = load_trace(args.trace, fmt=args.input_format)
     else:
         raise SystemExit("Pass a trace JSON/JSONL file path or --demo.")
 
-    report = audit_records(records, daily_requests=args.daily_requests)
+    report = audit_records(records, daily_requests=args.daily_requests, fmt=args.input_format)
     if args.format == "json":
         print(format_json(report))
     elif args.format == "markdown":
@@ -136,6 +136,8 @@ def _cmd_proxy(args: argparse.Namespace) -> int:
         upstream_url=args.upstream,
         auto_fix=args.auto_fix,
         db_path=args.db,
+        max_sessions=args.max_sessions,
+        record_trace_path=args.record_trace,
     )
     print(
         f"KVBytePack proxy listening on http://{server.host}:{server.port} "
@@ -159,8 +161,9 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command")
 
     p_audit = sub.add_parser("audit", help="Audit an LLM trace for prefix cache breaks and USD waste.")
-    p_audit.add_argument("trace", nargs="?", help="Path to JSONL or JSON trace file.")
+    p_audit.add_argument("trace", nargs="?", help="Path to JSONL, JSON, Langfuse, or LiteLLM trace file.")
     p_audit.add_argument("--demo", action="store_true", help="Run against the built-in 10-turn agent trace.")
+    p_audit.add_argument("--input-format", choices=("auto", "jsonl", "langfuse", "litellm"), default="auto")
     p_audit.add_argument("--format", choices=("text", "json", "markdown"), default="text")
     p_audit.add_argument("--daily-requests", type=int, default=None, help="Scale monthly waste estimate to fleet volume.")
     p_audit.add_argument("--fail-under-hit-rate", type=float, default=None, help="Exit 2 if observed hit rate is below threshold (0..1).")
@@ -186,12 +189,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_roi.add_argument("--dtype", default="bf16", choices=("bf16", "fp8"), help="KV tensor dtype.")
     p_roi.add_argument("--format", choices=("text", "json", "yaml"), default="text")
 
-    p_proxy = sub.add_parser("proxy", help="Run local HTTP proxy with live cache telemetry and auto-fix.")
+    p_proxy = sub.add_parser("proxy", help="Run a local dev HTTP proxy with live cache telemetry, trace capture, and auto-fix.")
     p_proxy.add_argument("--host", default="127.0.0.1")
     p_proxy.add_argument("--port", type=int, default=8787)
     p_proxy.add_argument("--upstream", default="https://api.openai.com", help="Upstream OpenAI/Anthropic/vLLM base URL.")
     p_proxy.add_argument("--auto-fix", action="store_true", help="Stabilize prefixes and tool order before forwarding.")
     p_proxy.add_argument("--db", default=".kvbytepack-proxy.db", help="SQLite telemetry file path.")
+    p_proxy.add_argument("--record-trace", default=None, help="Optional JSONL path to record forwarded requests and usage.")
+    p_proxy.add_argument("--max-sessions", type=int, default=2048, help="Max session prefixes kept in memory (LRU).")
 
     sub.add_parser("smoke", help="Run the byte-exact CPU codec smoke check.")
     return parser

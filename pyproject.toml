@@ -1,11 +1,11 @@
 [project]
 name = "kvbytepack"
-version = "0.3.0"
-description = "Audit and fix LLM prompt-cache breaks, model self-hosted KV offload ROI, and run byte-exact KV-cache compression."
+version = "0.4.0"
+description = "Audit and fix LLM prompt-cache breaks, wrap OpenAI/Anthropic clients, model KV offload ROI, and run byte-exact KV-cache compression."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.9"
-dependencies = ["numpy", "zstandard"]
+dependencies = []
 authors = [{ name = "Audrey Mao" }]
 keywords = ["prompt-caching", "kv-cache", "llm-cost", "vllm", "lmcache", "sglang", "finops", "lossless"]
 classifiers = [
@@ -13,23 +13,31 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: System :: Archiving :: Compression",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Typing :: Typed",
 ]
 
 [project.urls]
-Homepage = "https://mynotwo.github.io/kvcache-bench/"
+Homepage = "https://mynotwo.github.io/kvbytepack/"
+Documentation = "https://github.com/mynotwo/kvbytepack#readme"
 Repository = "https://github.com/mynotwo/kvbytepack"
+Issues = "https://github.com/mynotwo/kvbytepack/issues"
 
 [project.scripts]
 kvbytepack = "kvbytepack.cli:main"
 
 [project.optional-dependencies]
-codecs = ["lz4", "brotli"]
-bench = ["torch>=2.1", "transformers>=4.40", "lz4", "brotli"]
+codec = ["numpy", "zstandard"]
+codecs = ["numpy", "zstandard", "lz4", "brotli"]
+bench = ["numpy", "zstandard", "torch>=2.1", "transformers>=4.40", "lz4", "brotli"]
 test = ["pytest"]
+all = ["numpy", "zstandard", "lz4", "brotli"]
 
 [tool.setuptools]
 license-files = ["LICENSE"]
 packages = ["kvbytepack", "kvzip"]
+
+[tool.setuptools.package-data]
+kvbytepack = ["py.typed"]
 
 [build-system]
 requires = ["setuptools>=69"]

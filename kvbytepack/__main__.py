@@ -5,13 +5,18 @@ import hashlib
 import json
 import sys
 
-import numpy as np
-
-from . import decode, encode, unzip_tensor, zip_tensor
-
 
 def run_smoke_check() -> None:
     """Run synthetic 16-bit byte-exactness check without GPU or model weights."""
+    try:
+        import numpy as np
+        from . import decode, encode, unzip_tensor, zip_tensor
+    except ImportError as exc:
+        raise ImportError(
+            "KVBytePack byte-exact codec smoke check requires optional dependencies: "
+            "pip install 'kvbytepack[codec]'"
+        ) from exc
+
     # Include signed zero, infinities, subnormals and different NaN payloads.
     bits = np.array(
         [0, 0x8000, 1, 0x3F80, 0x7F80, 0xFF80, 0x7FC1, 0x7FFF], dtype="<u2"
