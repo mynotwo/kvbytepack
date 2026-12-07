@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any, List
 
+from ._canonical import stabilize_tools
 from .adapters import load_trace, normalize_record
 from .audit import (
     AuditReport,
@@ -20,7 +21,7 @@ from .proxy import KVProxyServer
 from .roi import RoiResult, calculate_roi
 from .sdk import TraceRecorder, wrap_anthropic, wrap_openai
 
-__version__ = "0.4.0"
+__version__ = "0.4.1"
 
 _CODEC_EXPORTS = {
     "available_methods": ".codec",
@@ -47,6 +48,7 @@ __all__ = [
     # Deterministic prefix stabilization
     "fix_trace",
     "stabilize_request",
+    "stabilize_tools",
     "verify_fix",
     # Python SDK wrappers & recorder
     "TraceRecorder",

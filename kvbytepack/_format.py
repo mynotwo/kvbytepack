@@ -12,6 +12,7 @@ BREAK_DESCRIPTIONS: Dict[str, str] = {
     "VOLATILE_ID_IN_PREFIX": "Changing request/trace/UUID identifier inside the prefix",
     "UNSTABLE_TOOL_ORDER": "Identical tools emitted in a different order across turns",
     "UNSTABLE_JSON_KEY_ORDER": "Identical tool/JSON schema or history payload serialized with different key ordering",
+    "UNSTABLE_CONTENT_BLOCK_SHAPE": "Same message text switched between plain string and single-text-block array across turns",
     "MUTATED_HISTORY_PREFIX": "Earlier conversation messages were edited or truncated instead of appended",
     "MISSING_ANTHROPIC_CACHE_CONTROL": "Anthropic prefix >= 4,000 chars has no cache_control breakpoint",
 }

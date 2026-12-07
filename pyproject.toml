@@ -1,6 +1,6 @@
 [project]
 name = "kvbytepack"
-version = "0.4.0"
+version = "0.4.1"
 description = "Audit and fix LLM prompt-cache breaks, wrap OpenAI/Anthropic clients, model KV offload ROI, and run byte-exact KV-cache compression."
 readme = "README.md"
 license = { text = "Apache-2.0" }

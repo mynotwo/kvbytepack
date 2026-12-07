@@ -133,3 +133,46 @@ def test_fix_respects_anthropic_four_breakpoint_ceiling_and_skips_thinking():
     assert fixed["system"][0]["cache_control"] == {"type": "ephemeral"}
     assert "cache_control" not in fixed["system"][1]
 
+
+def test_fix_collapses_lone_text_blocks_on_openai_but_keeps_anthropic_cc_and_snake_case():
+    oai_t0 = {
+        "session_id": "shape-fix",
+        "request": {
+            "model": "qwen3-32b",
+            "messages": [
+                {"role": "system", "content": "Always call run_command and session_manager carefully."},
+                {"role": "user", "content": [{"type": "text", "text": "step 1", "cache_control": {"type": "ephemeral"}}]},
+            ],
+        },
+    }
+    oai_t1 = {
+        "session_id": "shape-fix",
+        "request": {
+            "model": "qwen3-32b",
+            "messages": [
+                {"role": "system", "content": "Always call run_command and session_manager carefully."},
+                {"role": "user", "content": "step 1"},
+                {"role": "assistant", "content": "ok"},
+                {"role": "user", "content": [{"type": "text", "text": "step 2", "cache_control": {"type": "ephemeral"}}]},
+            ],
+        },
+    }
+    fixed, _ = fix_trace([oai_t0, oai_t1])
+    assert fixed[0]["request"]["messages"][1]["content"] == "step 1"
+    assert "run_command" in fixed[0]["request"]["messages"][0]["content"]
+    _, after = verify_fix([oai_t0, oai_t1], fixed)
+    assert after.break_counts == {}
+
+    anth_req = {
+        "model": "claude-sonnet-4",
+        "system": "Static",
+        "messages": [
+            {"role": "user", "content": [{"type": "text", "text": "kept cc", "cache_control": {"type": "ephemeral"}}]},
+            {"role": "user", "content": [{"type": "text", "text": "unmarked lone"}]},
+        ],
+    }
+    anth_fixed, _ = stabilize_request(anth_req, provider="anthropic")
+    assert isinstance(anth_fixed["messages"][0]["content"], list)
+    assert anth_fixed["messages"][0]["content"][0]["cache_control"] == {"type": "ephemeral"}
+    assert anth_fixed["messages"][1]["content"] == "unmarked lone"
+

@@ -260,6 +260,60 @@ def build_pattern_5_agno_datetime() -> List[Dict[str, Any]]:
     return records
 
 
+def build_pattern_6_llamacpp_lone_text_block() -> List[Dict[str, Any]]:
+    """Modeled on ggml-org/llama.cpp#33934: moving cache_control flips lone text block vs string."""
+    records: List[Dict[str, Any]] = []
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": t["name"],
+                "description": t["description"],
+                "parameters": copy.deepcopy(t["input_schema"]),
+            },
+        }
+        for t in _TOOL_DEFINITIONS[:8]
+    ]
+    static_tok = (len(_STATIC_SYSTEM_GUIDE) + len(json.dumps(tools))) // 4
+    history: List[Dict[str, Any]] = []
+
+    for turn in range(8):
+        if turn > 0:
+            prev_q = f"Inspect module {turn - 1} memory mapping and explain every allocation path. " * 4
+            prev_a = f"Module {turn - 1} reserves contiguous arena buffers and frees blocks in LIFO order. " * 5
+            history.append({"role": "user", "content": prev_q.strip()})
+            history.append({"role": "assistant", "content": prev_a.strip()})
+
+        curr_q = f"Inspect module {turn} memory mapping and explain every allocation path. " * 4
+        messages = [
+            {"role": "system", "content": _STATIC_SYSTEM_GUIDE},
+            *copy.deepcopy(history),
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": curr_q.strip(), "cache_control": {"type": "ephemeral"}}
+                ],
+            },
+        ]
+        total_tok = (len(json.dumps(messages)) + len(json.dumps(tools))) // 4
+        cached_tok = static_tok if turn > 0 else 0
+        records.append(
+            {
+                "session_id": "pattern-llamacpp-shape",
+                "request": {
+                    "model": "qwen3-32b",
+                    "tools": tools,
+                    "messages": messages,
+                },
+                "usage": {
+                    "prompt_tokens": total_tok,
+                    "prompt_tokens_details": {"cached_tokens": cached_tok},
+                },
+            }
+        )
+    return records
+
+
 def run_all() -> List[Dict[str, Any]]:
     cases = [
         ("vercel/ai#25698 (Postgres jsonb key order)", build_pattern_1_postgres_jsonb(), True),
@@ -267,6 +321,7 @@ def run_all() -> List[Dict[str, Any]]:
         ("Urcra/silt#562 (Volatile system header)", build_pattern_3_volatile_header(), True),
         ("solidcraft#26168 / piper-morgan#2145 (Missing cache_control)", build_pattern_4_missing_cache_control(), True),
         ("agno-agi/agno#9094 (add_datetime_to_context in system)", build_pattern_5_agno_datetime(), True),
+        ("ggml-org/llama.cpp#33934 (Lone text block vs string)", build_pattern_6_llamacpp_lone_text_block(), True),
     ]
     rows: List[Dict[str, Any]] = []
     for label, records, fixable in cases:

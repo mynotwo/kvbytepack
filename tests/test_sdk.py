@@ -208,3 +208,20 @@ def test_trace_recorder_max_records_cap():
     assert len(rows) == 2
     assert rows[0]["request"]["messages"][0]["content"] == "m2"
     assert rows[1]["request"]["messages"][0]["content"] == "m3"
+
+
+def test_stabilize_tools_and_late_2026_pricing():
+    tools = [
+        {"type": "function", "function": {"name": "z_fn", "parameters": {"z": 1, "a": 2}}},
+        {"type": "function", "function": {"name": "a_fn", "parameters": {"b": 2, "a": 1}}},
+    ]
+    out = kvbytepack.stabilize_tools(tools)
+    assert [t["function"]["name"] for t in out] == ["a_fn", "z_fn"]
+    assert list(out[0]["function"]["parameters"].keys()) == ["a", "b"]
+    # Original list remains untouched
+    assert [t["function"]["name"] for t in tools] == ["z_fn", "a_fn"]
+
+    assert kvbytepack.resolve_pricing("anthropic/claude-opus-4-5-20251101").input_per_m == 5.0
+    assert kvbytepack.resolve_pricing("claude-sonnet-4-5").model == "claude-sonnet-4-5"
+    assert kvbytepack.resolve_pricing("google/gemini-2.5-pro").model == "gemini-2.5-pro"
+    assert kvbytepack.resolve_pricing("llama.cpp/qwen3-32b").model == "qwen3-32b"

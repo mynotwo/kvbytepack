@@ -87,7 +87,7 @@
     </div>
     <div class="cta-row">
       <a class="btn btn-primary" href="mailto:mephistiya@gmail.com?subject=Free%2010-Turn%20KVBytePack%20Cache%20Audit&body=Hi%20Audrey%2C%0A%0AWe%20want%20a%20free%2010-turn%20redacted%20trace%20audit.%0AModel%20/%20stack%3A%20%0AMonthly%20spend%20range%3A%20">Send 10 redacted turns for a free audit</a>
-      <a class="btn btn-secondary" href="https://github.com/mynotwo/kvbytepack/blob/main/docs/case-studies/real-world-cache-bugs.md">Read 5 real-world reproductions</a>
+      <a class="btn btn-secondary" href="https://github.com/mynotwo/kvbytepack/blob/main/docs/case-studies/real-world-cache-bugs.md">Read 6 real-world reproductions</a>
     </div>
   </section>
 
@@ -137,7 +137,7 @@
   </section>
 
   <section id="cases">
-    <h2>Five verified cache-buster reproductions</h2>
+    <h2>Six verified cache-buster reproductions</h2>
     <p class="sub">Synthetic multi-turn reproductions modeled on public GitHub issues as of December 2026, scaled to 5,000 requests/day. Source script: <code>examples/cache_audit/repro_real_patterns.py</code>.</p>
     <table>
       <thead>
@@ -153,7 +153,7 @@
         <tr>
           <td><a href="https://github.com/vercel/ai/issues/25698">vercel/ai#25698</a> Postgres JSONB key reorder</td>
           <td>45.75%</td>
-          <td>74.94%</td>
+          <td>75.81%</td>
           <td><code>UNSTABLE_JSON_KEY_ORDER</code></td>
           <td>$257.84 / mo</td>
         </tr>
@@ -167,23 +167,30 @@
         <tr>
           <td><a href="https://github.com/Urcra/silt/issues/562">Urcra/silt#562</a> Volatile system header</td>
           <td>0.00%</td>
-          <td>84.69%</td>
+          <td>85.63%</td>
           <td><code>DYNAMIC_TIMESTAMP_IN_PREFIX</code>, <code>VOLATILE_ID_IN_PREFIX</code></td>
           <td>$841.79 / mo</td>
         </tr>
         <tr>
           <td><a href="https://github.com/tangency-labs/solidcraft/issues/26168">solidcraft#26168</a> / <a href="https://github.com/mediajunkie/piper-morgan-product/issues/2145">piper-morgan#2145</a></td>
           <td>0.00%</td>
-          <td>85.15%</td>
+          <td>86.88%</td>
           <td><code>MISSING_ANTHROPIC_CACHE_CONTROL</code></td>
           <td>$810.86 / mo</td>
         </tr>
         <tr>
           <td><a href="https://github.com/agno-agi/agno/issues/9094">agno-agi/agno#9094</a> <code>add_datetime_to_context</code> in system</td>
           <td>0.00%</td>
-          <td>84.79%</td>
+          <td>85.71%</td>
           <td><code>DYNAMIC_TIMESTAMP_IN_PREFIX</code></td>
           <td>$1,073.14 / mo</td>
+        </tr>
+        <tr>
+          <td><a href="https://github.com/ggml-org/llama.cpp/issues/33934">ggml-org/llama.cpp#33934</a> Lone text block vs string</td>
+          <td>66.14%</td>
+          <td>84.88%</td>
+          <td><code>UNSTABLE_CONTENT_BLOCK_SHAPE</code></td>
+          <td>$21.35 / mo</td>
         </tr>
       </tbody>
     </table>

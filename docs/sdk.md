@@ -60,7 +60,13 @@ report = audit_file("langfuse_generations.json", fmt="langfuse", daily_requests=
 print(report.projected_monthly_waste_usd)
 ```
 
-You can also stabilize individual payloads directly with `stabilize_request(payload, provider="anthropic", add_cache_control=True)`.
+You can also stabilize individual payloads directly with `stabilize_request(payload, provider="anthropic", add_cache_control=True)`, or deterministically sort and canonicalize MCP / LangGraph tool catalogs before registering them with an agent:
+
+```python
+from kvbytepack import stabilize_tools
+
+stable_tools = stabilize_tools(mcp_tools)
+```
 
 ## Local development proxy with trace capture
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from ._canonical import canonicalize_message_json, is_content_shape_flip
 from ._format import BREAK_DESCRIPTIONS, format_json, format_markdown, format_text
 from .adapters import load_trace, normalize_record
 from .pricing import ModelPricing, calculate_input_cost_usd, estimate_tokens, resolve_pricing
@@ -26,8 +27,8 @@ VOLATILE_TIMESTAMP_RE = re.compile(
 VOLATILE_ID_RE = re.compile(
     r"(?:"
     r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b"
-    r"|\b(?:req|trace|span|run|call|session|turn|msg|inv|request)_[A-Za-z0-9_-]{6,}\b"
-    r"|\b[0-9a-fA-F]{16,}\b"
+    r"|\b(?:req|trace|span|run|call|session|turn|msg|inv|request)_(?=[A-Za-z0-9_-]*\d)[A-Za-z0-9_-]{6,}\b"
+    r"|\b(?=[0-9a-fA-F]*\d)[0-9a-fA-F]{16,}\b"
     r")"
 )
 
@@ -258,43 +259,6 @@ def _extract_usage_tokens(view: RequestView, usage: Dict[str, Any], provider: st
     return estimate_tokens(full_text), 0, 0, True
 
 
-def _canonicalize_json_value(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {k: _canonicalize_json_value(value[k]) for k in sorted(value.keys())}
-    if isinstance(value, list):
-        return [_canonicalize_json_value(item) for item in value]
-    if isinstance(value, str):
-        stripped = value.strip()
-        if stripped.startswith(("{", "[")):
-            try:
-                parsed = json.loads(stripped)
-                if isinstance(parsed, (dict, list)):
-                    return json.dumps(
-                        _canonicalize_json_value(parsed),
-                        sort_keys=True,
-                        ensure_ascii=False,
-                        separators=(",", ":"),
-                    )
-            except json.JSONDecodeError:
-                pass
-    return value
-
-
-def _canonicalize_message_json(serialized_msg: str) -> Optional[str]:
-    try:
-        parsed = json.loads(serialized_msg)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(parsed, (dict, list)):
-        return None
-    return json.dumps(
-        _canonicalize_json_value(parsed),
-        sort_keys=True,
-        ensure_ascii=False,
-        separators=(",", ":"),
-    )
-
-
 def _strip_kvbp_volatile_suffix(serialized_msg: str) -> str:
     marker = "\\n\\n[Volatile Context]\\n"
     if marker in serialized_msg:
@@ -328,12 +292,15 @@ def _detect_breaks_for_turn(prev: Optional[RequestView], curr: RequestView) -> L
 
     if prev.system_text != curr.system_text:
         off = _lcp_offset(prev.system_text, curr.system_text)
-        w_a = prev.system_text[max(0, off - 24):off + 96]
-        w_b = curr.system_text[max(0, off - 24):off + 96]
         b_ex, a_ex = _excerpt(prev.system_text, off), _excerpt(curr.system_text, off)
-        vcodes = _classify_volatile_text(w_a, w_b) or ["MUTATED_HISTORY_PREFIX"]
-        for code in vcodes:
-            breaks.append(PrefixBreak(code, "system", off, b_ex, a_ex, BREAK_DESCRIPTIONS[code]))
+        if is_content_shape_flip(prev.system_text, curr.system_text):
+            breaks.append(PrefixBreak("UNSTABLE_CONTENT_BLOCK_SHAPE", "system", off, b_ex, a_ex, BREAK_DESCRIPTIONS["UNSTABLE_CONTENT_BLOCK_SHAPE"]))
+        else:
+            w_a = prev.system_text[max(0, off - 24):off + 96]
+            w_b = curr.system_text[max(0, off - 24):off + 96]
+            vcodes = _classify_volatile_text(w_a, w_b) or ["MUTATED_HISTORY_PREFIX"]
+            for code in vcodes:
+                breaks.append(PrefixBreak(code, "system", off, b_ex, a_ex, BREAK_DESCRIPTIONS[code]))
 
     if prev.tools_text != curr.tools_text and (prev.tools_raw_list or curr.tools_raw_list):
         prev_names = [_tool_name(t) for t in prev.tools_raw_list]
@@ -360,13 +327,16 @@ def _detect_breaks_for_turn(prev: Optional[RequestView], curr: RequestView) -> L
             for idx, prev_msg in enumerate(prev_convo):
                 if curr_history[idx] != prev_msg and _strip_kvbp_volatile_suffix(prev_msg) != _strip_kvbp_volatile_suffix(curr_history[idx]):
                     off = _lcp_offset(prev_msg, curr_history[idx])
-                    canon_prev = _canonicalize_message_json(prev_msg)
-                    canon_curr = _canonicalize_message_json(curr_history[idx])
-                    if canon_prev is not None and canon_prev == canon_curr:
-                        code = "UNSTABLE_JSON_KEY_ORDER"
+                    if is_content_shape_flip(prev_msg, curr_history[idx]):
+                        code = "UNSTABLE_CONTENT_BLOCK_SHAPE"
                     else:
-                        win = curr_history[idx][max(0, off - 24):off + 96]
-                        code = (_classify_volatile_text("", win) or ["MUTATED_HISTORY_PREFIX"])[0]
+                        canon_prev = canonicalize_message_json(prev_msg)
+                        canon_curr = canonicalize_message_json(curr_history[idx])
+                        if canon_prev is not None and canon_prev == canon_curr:
+                            code = "UNSTABLE_JSON_KEY_ORDER"
+                        else:
+                            win = curr_history[idx][max(0, off - 24):off + 96]
+                            code = (_classify_volatile_text("", win) or ["MUTATED_HISTORY_PREFIX"])[0]
                     breaks.append(PrefixBreak(code, f"history[{idx}]", off, _excerpt(prev_msg, off), _excerpt(curr_history[idx], off), BREAK_DESCRIPTIONS[code]))
                     break
 

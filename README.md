@@ -66,8 +66,8 @@ kvbytepack fix --demo --verify
 
 ```text
 Modified requests: 10 / 10
-Hit rate: 0.00% -> 86.90%
-Trace cost: $0.0815 -> $0.0211 (saved $0.0604)
+Hit rate: 0.00% -> 87.71%
+Trace cost: $0.0815 -> $0.0204 (saved $0.0610)
 Remaining breaks: 0
 ```
 
@@ -75,7 +75,7 @@ Remaining breaks: 0
 
 ### 1. Audit traces (`kvbytepack audit`)
 
-Reads JSONL, JSON arrays, wrapped exports (`{"data": [...]}`), Langfuse generation exports, and LiteLLM proxy logs. Reports exact byte offsets and diff excerpts for six break types: `DYNAMIC_TIMESTAMP_IN_PREFIX`, `VOLATILE_ID_IN_PREFIX`, `UNSTABLE_TOOL_ORDER`, `UNSTABLE_JSON_KEY_ORDER`, `MUTATED_HISTORY_PREFIX`, and `MISSING_ANTHROPIC_CACHE_CONTROL`.
+Reads JSONL, JSON arrays, wrapped exports (`{"data": [...]}`), Langfuse generation exports, and LiteLLM proxy logs. Reports exact byte offsets and diff excerpts for seven break types: `DYNAMIC_TIMESTAMP_IN_PREFIX`, `VOLATILE_ID_IN_PREFIX`, `UNSTABLE_TOOL_ORDER`, `UNSTABLE_JSON_KEY_ORDER`, `UNSTABLE_CONTENT_BLOCK_SHAPE`, `MUTATED_HISTORY_PREFIX`, and `MISSING_ANTHROPIC_CACHE_CONTROL`.
 
 ```bash
 kvbytepack audit trace.jsonl --daily-requests 20000
@@ -108,16 +108,16 @@ kvbytepack roi --model qwen2.5-72b --gpu h100-80gb --tier s3 --context-tokens 32
 
 ### 5. GitHub Action CI gate
 
-Add `uses: mynotwo/kvbytepack@v0.4.0` (see [`action.yml`](action.yml)) to fail pull requests when prompt edits or tool reordering drop cache hit rates below threshold.
+Add `uses: mynotwo/kvbytepack@v0.4.1` (see [`action.yml`](action.yml)) to fail pull requests when prompt edits or tool reordering drop cache hit rates below threshold.
 
 ## Repository layout
 
 | Path | Purpose |
 |---|---|
-| `kvbytepack/` | Core zero-dependency package (`audit`, `fix`, `adapters`, `sdk`, `proxy`, `roi`, `cli`) + optional C/Zstd tensor codec |
-| `docs/sdk.md` | Python SDK wrappers, trace adapters (Langfuse/LiteLLM), and local proxy guide |
-| `docs/case-studies/real-world-cache-bugs.md` | Five real-world agent framework cache failure reproductions |
-| `examples/cache_audit/` | Runnable trace & 5-pattern reproduction script (`repro_real_patterns.py`) |
+| `kvbytepack/` | Core zero-dependency package (`audit`, `fix`, `adapters`, `sdk`, `proxy`, `roi`, `cli`, `stabilize_tools`) + optional C/Zstd tensor codec |
+| `docs/sdk.md` | Python SDK wrappers, `stabilize_tools`, trace adapters (Langfuse/LiteLLM), and local proxy guide |
+| `docs/case-studies/real-world-cache-bugs.md` | Six real-world agent and server prompt-cache failure reproductions |
+| `examples/cache_audit/` | Runnable trace & 6-pattern reproduction script (`repro_real_patterns.py`) |
 | `bench/`, `results/`, `kvzip/` | Reproducible `v0.2-research` KV-tensor compression benchmark archive and legacy `kvzip` compatibility shim |
 
 ## Open-core editions & services
@@ -130,7 +130,7 @@ Add `uses: mynotwo/kvbytepack@v0.4.0` (see [`action.yml`](action.yml)) to fail p
 | **Prompt & KV Cache Audit Sprint** | 5-day trace audit, fix PR, and vLLM/SGLang/LMCache tuning (free if < 3x annualized ROI) | $2,000–$5,000 flat |
 
 - [Live calculator and product page](https://mynotwo.github.io/kvbytepack/)
-- [Five real-world prompt-cache failure reproductions](docs/case-studies/real-world-cache-bugs.md)
+- [Six real-world prompt-cache failure reproductions](docs/case-studies/real-world-cache-bugs.md)
 - [Commercial scope, 3x ROI guarantee, and licensing](docs/commercial.md)
 
 ## Research archive (`v0.2-research`)

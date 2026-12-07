@@ -177,3 +177,38 @@ def test_detects_postgres_jsonb_key_order_drift_in_history():
     assert "UNSTABLE_JSON_KEY_ORDER" in report.break_counts
     assert "MUTATED_HISTORY_PREFIX" not in report.break_counts
 
+
+def test_detects_unstable_content_block_shape():
+    t0 = {
+        "session_id": "llama-shape",
+        "request": {
+            "model": "qwen3-32b",
+            "messages": [
+                {"role": "system", "content": "Static prompt"},
+                {
+                    "role": "user",
+                    "content": [{"type": "text", "text": "Inspect file.py", "cache_control": {"type": "ephemeral"}}],
+                },
+            ],
+        },
+        "usage": {"prompt_tokens": 500, "prompt_tokens_details": {"cached_tokens": 0}},
+    }
+    t1 = {
+        "session_id": "llama-shape",
+        "request": {
+            "model": "qwen3-32b",
+            "messages": [
+                {"role": "system", "content": "Static prompt"},
+                {"role": "user", "content": "Inspect file.py"},
+                {"role": "assistant", "content": "Checked."},
+                {
+                    "role": "user",
+                    "content": [{"type": "text", "text": "Next step", "cache_control": {"type": "ephemeral"}}],
+                },
+            ],
+        },
+        "usage": {"prompt_tokens": 700, "prompt_tokens_details": {"cached_tokens": 50}},
+    }
+    report = audit_records([t0, t1])
+    assert report.break_counts == {"UNSTABLE_CONTENT_BLOCK_SHAPE": 1}
+
