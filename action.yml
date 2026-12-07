@@ -16,6 +16,14 @@ inputs:
     description: "Daily request volume for projected monthly waste calculation."
     required: false
     default: ""
+  webhook-url:
+    description: "Optional Slack, Feishu, or JSON webhook URL for cache-regression alerts."
+    required: false
+    default: ""
+  project:
+    description: "Optional project identifier included in webhook alerts."
+    required: false
+    default: "kvbytepack"
   python-version:
     description: "Python version to use."
     required: false
@@ -46,5 +54,8 @@ runs:
         fi
         if [ -n "${{ inputs.daily-requests }}" ]; then
           args+=("--daily-requests" "${{ inputs.daily-requests }}")
+        fi
+        if [ -n "${{ inputs.webhook-url }}" ]; then
+          args+=("--webhook-url" "${{ inputs.webhook-url }}" "--project" "${{ inputs.project }}")
         fi
         kvbytepack "${args[@]}"

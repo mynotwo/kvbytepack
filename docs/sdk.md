@@ -68,6 +68,28 @@ from kvbytepack import stabilize_tools
 stable_tools = stabilize_tools(mcp_tools)
 ```
 
+## LiteLLM & LangChain / LangGraph callbacks + Slack/Feishu alerts
+
+Drop duck-typed zero-dependency callbacks directly into LiteLLM (`KVBytePackLiteLLMCallback`) or LangChain / LangGraph (`KVBytePackLangChainHandler`), optionally paired with `AlertNotifier` for Slack, Feishu/Lark, or generic JSON webhook alerts when cache hits drop below policy:
+
+```python
+from kvbytepack import (
+    AlertNotifier,
+    AlertPolicy,
+    KVBytePackLangChainHandler,
+    KVBytePackLiteLLMCallback,
+)
+
+notifier = AlertNotifier(
+    "https://hooks.slack.com/services/T000/B000/XXXX",  # or open.feishu.cn webhook
+    policy=AlertPolicy(min_hit_rate=0.70, cooldown_seconds=300),
+    project="support-agent",
+)
+
+litellm_cb = KVBytePackLiteLLMCallback(auto_fix=True, notifier=notifier)
+lc_handler = KVBytePackLangChainHandler(notifier=notifier)
+```
+
 ## Local development proxy with trace capture
 
 For agents you do not want to modify in code, point `OPENAI_BASE_URL` or `ANTHROPIC_BASE_URL` at the local dev proxy and capture a replayable JSONL file:

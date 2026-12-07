@@ -8,6 +8,7 @@ import sys
 from typing import List, Optional
 
 from ._demo import build_demo_trace
+from .alerts import VALID_WEBHOOK_PROVIDERS, AlertPolicy, evaluate_policy, send_webhook_alert
 from .audit import audit_records, format_json, format_markdown, format_text, load_trace
 from .fix import fix_trace, verify_fix
 from .proxy import KVProxyServer
@@ -37,6 +38,15 @@ def _cmd_audit(args: argparse.Namespace) -> int:
         print(format_markdown(report))
     else:
         print(format_text(report))
+
+    if args.webhook_url:
+        policy = AlertPolicy(
+            min_hit_rate=args.fail_under_hit_rate,
+            alert_on_breaks=True,
+        )
+        event = evaluate_policy(report, policy, project=args.project)
+        if event.triggered:
+            send_webhook_alert(args.webhook_url, event, provider=args.webhook_provider)
 
     if args.fail_on_breaks and report.break_counts:
         return 2
@@ -168,6 +178,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_audit.add_argument("--daily-requests", type=int, default=None, help="Scale monthly waste estimate to fleet volume.")
     p_audit.add_argument("--fail-under-hit-rate", type=float, default=None, help="Exit 2 if observed hit rate is below threshold (0..1).")
     p_audit.add_argument("--fail-on-breaks", action="store_true", help="Exit 2 if any prefix breaks are detected.")
+    p_audit.add_argument("--webhook-url", default=None, help="POST Slack, Feishu, or JSON regression alert when policy fails.")
+    p_audit.add_argument("--webhook-provider", choices=VALID_WEBHOOK_PROVIDERS, default="auto")
+    p_audit.add_argument("--project", default="kvbytepack", help="Project name attached to webhook alerts.")
 
     p_fix = sub.add_parser("fix", help="Deterministically stabilize request prefixes and tool ordering.")
     p_fix.add_argument("trace", nargs="?", help="Path to JSONL or JSON trace file.")

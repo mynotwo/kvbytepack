@@ -35,7 +35,7 @@ report = client.kvbytepack_recorder.audit()
 print(f"Observed hit: {report.observed_hit_rate:.1%}, breaks: {report.break_counts}")
 ```
 
-For Anthropic (`wrap_anthropic` sets `add_cache_control=True` by default) or programmatic `stabilize_request` / `audit_file` usage, see [`docs/sdk.md`](docs/sdk.md).
+For Anthropic (`wrap_anthropic` sets `add_cache_control=True` by default), LiteLLM/LangChain framework callbacks (`KVBytePackLiteLLMCallback`, `KVBytePackLangChainHandler`), Slack/Feishu/JSON regression alerts (`AlertNotifier`), or `stabilize_request` / `audit_file` usage, see [`docs/sdk.md`](docs/sdk.md).
 
 ## 30-second CLI quickstart
 
@@ -80,6 +80,7 @@ Reads JSONL, JSON arrays, wrapped exports (`{"data": [...]}`), Langfuse generati
 ```bash
 kvbytepack audit trace.jsonl --daily-requests 20000
 kvbytepack audit langfuse_export.json --input-format langfuse --format markdown --fail-on-breaks
+kvbytepack audit trace.jsonl --fail-under-hit-rate 0.70 --webhook-url "$SLACK_OR_FEISHU_WEBHOOK" --project my-agent
 ```
 
 ### 2. Stabilize requests (`kvbytepack fix`)
@@ -108,14 +109,14 @@ kvbytepack roi --model qwen2.5-72b --gpu h100-80gb --tier s3 --context-tokens 32
 
 ### 5. GitHub Action CI gate
 
-Add `uses: mynotwo/kvbytepack@v0.4.1` (see [`action.yml`](action.yml)) to fail pull requests when prompt edits or tool reordering drop cache hit rates below threshold.
+Add `uses: mynotwo/kvbytepack@v0.5.0` (see [`action.yml`](action.yml)) to fail pull requests or post Slack/Feishu/JSON regression webhooks when prompt edits or tool reordering drop cache hit rates below threshold.
 
 ## Repository layout
 
 | Path | Purpose |
 |---|---|
-| `kvbytepack/` | Core zero-dependency package (`audit`, `fix`, `adapters`, `sdk`, `proxy`, `roi`, `cli`, `stabilize_tools`) + optional C/Zstd tensor codec |
-| `docs/sdk.md` | Python SDK wrappers, `stabilize_tools`, trace adapters (Langfuse/LiteLLM), and local proxy guide |
+| `kvbytepack/` | Core zero-dependency package (`audit`, `fix`, `adapters`, `sdk`, `callbacks`, `alerts`, `proxy`, `roi`, `cli`, `stabilize_tools`) + optional C/Zstd tensor codec |
+| `docs/sdk.md` | Python SDK wrappers, LiteLLM/LangChain callbacks, Slack/Feishu alerts, `stabilize_tools`, trace adapters, and local proxy guide |
 | `docs/case-studies/real-world-cache-bugs.md` | Six real-world agent and server prompt-cache failure reproductions |
 | `examples/cache_audit/` | Runnable trace & 6-pattern reproduction script (`repro_real_patterns.py`) |
 | `bench/`, `results/`, `kvzip/` | Reproducible `v0.2-research` KV-tensor compression benchmark archive and legacy `kvzip` compatibility shim |

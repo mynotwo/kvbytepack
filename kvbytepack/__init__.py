@@ -5,6 +5,17 @@ from typing import Any, List
 
 from ._canonical import stabilize_tools
 from .adapters import load_trace, normalize_record
+from .alerts import (
+    AlertEvent,
+    AlertNotifier,
+    AlertPolicy,
+    detect_webhook_provider,
+    evaluate_policy,
+    format_feishu_payload,
+    format_generic_payload,
+    format_slack_payload,
+    send_webhook_alert,
+)
 from .audit import (
     AuditReport,
     PrefixBreak,
@@ -15,13 +26,14 @@ from .audit import (
     format_markdown,
     format_text,
 )
+from .callbacks import KVBytePackLangChainHandler, KVBytePackLiteLLMCallback
 from .fix import fix_trace, stabilize_request, verify_fix
 from .pricing import ModelPricing, resolve_pricing
 from .proxy import KVProxyServer
 from .roi import RoiResult, calculate_roi
 from .sdk import TraceRecorder, wrap_anthropic, wrap_openai
 
-__version__ = "0.4.1"
+__version__ = "0.5.0"
 
 _CODEC_EXPORTS = {
     "available_methods": ".codec",
@@ -54,6 +66,19 @@ __all__ = [
     "TraceRecorder",
     "wrap_anthropic",
     "wrap_openai",
+    # Framework callbacks (LiteLLM, LangChain / LangGraph)
+    "KVBytePackLangChainHandler",
+    "KVBytePackLiteLLMCallback",
+    # Alerting & webhooks (Slack, Feishu, generic JSON)
+    "AlertEvent",
+    "AlertNotifier",
+    "AlertPolicy",
+    "detect_webhook_provider",
+    "evaluate_policy",
+    "format_feishu_payload",
+    "format_generic_payload",
+    "format_slack_payload",
+    "send_webhook_alert",
     # Local development proxy
     "KVProxyServer",
     # Pricing & self-hosted KV offload ROI

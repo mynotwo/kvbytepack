@@ -3,8 +3,8 @@
 Goal: ship `kvbytepack` to PyPI, land the first 5 paying customers (Pro/Team subscriptions or fixed-price KV audits), and establish the pipeline for the Month 2–3 GPU `.kvpack` enterprise runtime.
 
 ## Week 1: Product Refactor & CI Readiness (Completed on GitHub)
-- Completed `v0.4.1` zero-dependency core refactor (`dependencies = []`, optional `kvbytepack[codec]` / `kvbytepack[codecs]`).
-- Shipped `wrap_openai`, `wrap_anthropic`, `TraceRecorder`, `stabilize_tools`, and Langfuse/LiteLLM log adapters.
+- Completed `v0.5.0` zero-dependency core refactor (`dependencies = []`, optional `kvbytepack[codec]` / `kvbytepack[codecs]`).
+- Shipped `wrap_openai`, `wrap_anthropic`, `KVBytePackLiteLLMCallback`, `KVBytePackLangChainHandler`, `AlertNotifier` (Slack/Feishu/generic webhooks), `stabilize_tools`, and Langfuse/LiteLLM log adapters.
 - Published GitHub Pages calculator & 6 real-world reproductions (`vercel/ai#25698`, `qm#4327`, `silt#562`, `solidcraft#26168`, `agno#9094`, `llama.cpp#33934`).
 - Opened external fix PRs in `FoundationAgents/OpenManus#1511` and `crewAIInc/crewAI#10253`.
 
