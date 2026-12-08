@@ -1,0 +1,44 @@
+\begin{thebibliography}{1}
+
+\bibitem{kim2025kvzip}
+Jang-Hyun Kim, Jinuk Yeom, Sangdoo Yun, and Hyun~Oh Song.
+\newblock {KVzip}: Query-agnostic {KV} cache compression with context
+  reconstruction.
+\newblock {\em arXiv preprint arXiv:2505.23416}, 2025.
+
+\bibitem{kwon2023vllm}
+Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu,
+  Joseph~E. Gonzalez, Hao Zhang, and Ion Stoica.
+\newblock Efficient memory management for large language model serving with
+  {PagedAttention}.
+\newblock In {\em Proceedings of the 29th Symposium on Operating Systems
+  Principles (SOSP)}, pages 611--626, 2023.
+
+\bibitem{mao2024compressibility}
+Yu~Mao, Weilan Wang, Hongchao Du, Nan Guan, and Chun~Jason Xue.
+\newblock On the compressibility of quantized large language models.
+\newblock {\em arXiv preprint arXiv:2403.01384}, 2024.
+
+\bibitem{wang2024compression}
+Weilan Wang, Yu~Mao, Dongdong Tang, Hongchao Du, Nan Guan, and Chun~Jason Xue.
+\newblock When compression meets model compression: Memory-efficient double
+  compression for large language models.
+\newblock In {\em Findings of the Association for Computational Linguistics:
+  EMNLP 2024}, pages 16973--16983. Association for Computational Linguistics,
+  2024.
+
+\bibitem{yang2024qwen25}
+An~Yang, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo~Zheng, Bowen Yu,
+  Chengyuan Li, Dayiheng Liu, Fei Huang, Haoran Wei, et~al.
+\newblock Qwen2.5 technical report.
+\newblock {\em arXiv preprint arXiv:2412.15115}, 2024.
+
+\bibitem{zheng2024sglang}
+Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie, Chuyue Sun, Jeff Huang, Cody~Hao
+  Yu, Shiyi Cao, Christos Kozyrakis, Ion Stoica, Joseph~E. Gonzalez, Clark
+  Barrett, and Ying Sheng.
+\newblock {SGLang}: Efficient execution of structured language model programs.
+\newblock In {\em Advances in Neural Information Processing Systems (NeurIPS)},
+  2024.
+
+\end{thebibliography}

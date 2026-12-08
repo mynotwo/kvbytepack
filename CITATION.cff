@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use KVBytePack in your research, please cite our technical report and software repository."
+title: "KVBytePack: Diagnosing Byte-Level Prompt-Cache Breaks and Modeling Byte-Exact KV-Cache Compression"
+type: software
+authors:
+  - family-names: Mao
+    given-names: Yu
+    affiliation: ByteDance
+    website: "https://mynotwo.github.io/"
+repository-code: "https://github.com/mynotwo/kvbytepack"
+url: "https://mynotwo.github.io/kvbytepack/"
+license: Apache-2.0
+version: "0.5.0"
+date-released: "2026-12-07"
+keywords:
+  - prompt-caching
+  - kv-cache
+  - lossless-compression
+  - llm-inference
+  - finops
+preferred-citation:
+  type: report
+  title: "KVBytePack: Diagnosing Byte-Level Prompt-Cache Breaks and Modeling Byte-Exact KV-Cache Compression"
+  authors:
+    - family-names: Mao
+      given-names: Yu
+  year: 2026
+  month: 12
+  url: "https://github.com/mynotwo/kvbytepack"

@@ -1,0 +1,183 @@
+\ifdefined\XeTeXversion\else\pdfoutput=1\fi
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{listings}
+\usepackage{hyperref}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{black!20},
+  backgroundcolor=\color{black!3}
+}
+
+\title{\textbf{KVBytePack: Diagnosing Byte-Level Prompt-Cache Breaks and Modeling Byte-Exact KV-Cache Compression}}
+\author{
+  Yu Mao \\
+  ByteDance \\
+  \texttt{https://mynotwo.github.io/} \\
+  Code: \url{https://github.com/mynotwo/kvbytepack}
+}
+\date{December 2026}
+
+\begin{document}
+\sloppy
+\maketitle
+
+\begin{abstract}
+Multi-turn AI agent loops repeatedly send large static system instructions, tool schemas, and conversation prefixes across turns. Although inference providers and serving engines discount cached prefix reads substantially, minor serialization changes---such as database \texttt{jsonb} key reordering, per-request timestamps or UUIDs at byte zero, shifting sliding windows, lone content-block array flips, or omitted Anthropic \texttt{cache\_control} breakpoints---silently drop prefix cache hit rates from 75--90\% down to 0\% without raising an error. We present \textbf{KVBytePack}, a zero-dependency Python SDK, CLI, local development proxy, and GitHub Action that identifies the exact byte offset where multi-turn prompts diverge and applies deterministic fixes before requests reach the model. On synthetic multi-turn reproductions modeled on six open-source GitHub issues, KVBytePack detects all seven taxonomy break codes and lifts simulated cache hit rates from 0.00\%--73.29\% to 75.81\%--86.88\% with zero remaining breaks. In addition, KVBytePack provides an optional byte-exact 16-bit KV-tensor codec (\texttt{KVZ1}) and a serial offload return-on-investment (ROI) model grounded in paired CPU codec benchmarks: byte-plane splitting lifts median Zstandard level-1 payload compression on 50 Qwen BF16 cells from $1.29\times$ to $1.60\times$ (and $1.71\times$ best-of-suite), while paired CPU decode measurements on 96 Qwen2.5-0.5B BF16 records show break-even network/storage thresholds of 0.054~GB/s (128 tokens) and 0.100~GB/s (512 tokens) when complete-record CPU serialization is included.
+\end{abstract}
+
+\section{Introduction}
+
+Autonomous coding and tool-using agents routinely prepend 5,000 to 15,000 tokens of system prompts, tool definitions, and multi-turn history to every model call. Both commercial APIs (OpenAI automatic prefix caching, Anthropic ephemeral \texttt{cache\_control} breakpoints) and self-hosted serving engines (vLLM \cite{kwon2023vllm}, SGLang \cite{zheng2024sglang}) rely on exact prefix matching at the token or byte boundary to reuse Key-Value (KV) state. When any byte early in the serialized request mutates between consecutive turns, the entire suffix misses the prefix cache and incurs full prefill compute and input token billing.
+
+In practice, prompt-cache regressions are silent: responses remain semantically valid, API requests return HTTP~200, and standard JSON diffs miss key-order or wrapper-shape mutations. At the same time, teams operating self-hosted KV offloading ask a complementary byte-level question: when does lossless compression of offloaded BF16 KV tensors reduce end-to-end transfer enough to pay for CPU or GPU codec latency? Building on prior studies of lossless compression over quantized LLM weights \cite{mao2024compressibility,wang2024compression}, we separate byte-exact storage/serialization from lossy eviction methods such as KVzip \cite{kim2025kvzip}.
+
+We introduce \textbf{KVBytePack} (\texttt{v0.5.0}), an Apache-2.0 toolkit with two complementary layers:
+\begin{enumerate}
+  \item \textbf{Zero-dependency prompt-cache auditing and stabilization.} A pure-stdlib package (\texttt{audit}, \texttt{fix}, \texttt{wrap\_openai}, \texttt{wrap\_anthropic}, LiteLLM/LangChain callbacks, local dev proxy, and CI action) that pinpoints byte-level prefix divergence across OpenAI, Anthropic, LiteLLM, Langfuse, and local server logs, and fixes breaks deterministically.
+  \item \textbf{Byte-exact KV tensor codec and honest offload ROI modeling.} An optional \texttt{numpy}+\texttt{zstandard} codec preserving exact NaN/subnormal bit patterns alongside paired AB/BA CPU decode measurements and an explicit serial cost model that reports negative or break-even regimes without omitting envelope overhead.
+\end{enumerate}
+
+\section{Prompt-Cache Failure Taxonomy and Stabilization}
+
+\subsection{Seven Break Codes and Audit Semantics}
+
+KVBytePack models provider-specific prefix matching over multi-turn request sequences (JSONL, JSON arrays, Langfuse exports, and LiteLLM proxy spend logs). For consecutive turns in a session, \texttt{kvbytepack audit} normalizes the prompt prefix up to the provider's cache boundary, identifies the exact byte offset of the earliest divergence, and classifies failures into seven explicit break codes:
+\begin{itemize}
+  \item \texttt{UNSTABLE\_TOOL\_ORDER}: tool or function definitions change list order across turns.
+  \item \texttt{UNSTABLE\_JSON\_KEY\_ORDER}: object keys inside tool schemas, \texttt{tool\_calls[].function.arguments}, or JSON tool results reorder across reloads (e.g., PostgreSQL \texttt{jsonb} or DynamoDB maps).
+  \item \texttt{DYNAMIC\_TIMESTAMP\_IN\_PREFIX} and \texttt{VOLATILE\_ID\_IN\_PREFIX}: timestamps (such as \texttt{datetime.now()} or \texttt{Current time:}) or per-request trace/UUID strings appear inside static system or tool blocks.
+  \item \texttt{MUTATED\_HISTORY\_PREFIX}: sliding-window trimming drops the oldest turn on each step, shifting every remaining message index and invalidating cached history prefixes.
+  \item \texttt{MISSING\_ANTHROPIC\_CACHE\_CONTROL}: static Anthropic system or tool prefixes lack explicit \texttt{cache\_control: \{"type": "ephemeral"\}} breakpoints.
+  \item \texttt{UNSTABLE\_CONTENT\_BLOCK\_SHAPE}: a turn alternates between a single-element text-block array (carrying \texttt{cache\_control}) and a plain string once the breakpoint advances to a newer turn.
+\end{itemize}
+
+\subsection{Deterministic Fixes and Client Integration}
+
+\texttt{kvbytepack fix} and the runtime SDK wrappers (\texttt{wrap\_openai}, \texttt{wrap\_anthropic}, \texttt{KVBytePackLiteLLMCallback}, \texttt{KVBytePackLangChainHandler}, and \texttt{KVProxyServer}) apply four semantics-preserving rewrites:
+\begin{enumerate}
+  \item \textbf{Canonical tool and JSON serialization:} sorts tool catalogs deterministically (\texttt{stabilize\_tools}) and sorts JSON object keys inside tool arguments and JSON tool results without modifying array element order.
+  \item \textbf{Volatile context hoisting:} strips moving timestamp and request-ID lines from static prefixes and appends them to a trailing \texttt{[Volatile Context]} section on the final user message.
+  \item \textbf{Content-block canonicalization:} collapses unmarked single-item text-block arrays to plain strings so moving Anthropic breakpoints do not mutate earlier history bytes.
+  \item \textbf{Safe breakpoint placement:} injects Anthropic \texttt{cache\_control} breakpoints on static system and tool boundaries while respecting the 4-breakpoint ceiling and skipping \texttt{thinking}/\texttt{redacted\_thinking} blocks.
+\end{enumerate}
+For sliding-window trimming (\texttt{MUTATED\_HISTORY\_PREFIX}), a stateless request rewrite cannot restore dropped messages; KVBytePack surfaces the break and recommends chunked compaction boundaries (e.g., compacting every 4 or 8 turns rather than dropping 1 turn per step).
+
+\subsection{Evaluation on Built-In Demo and Six Real-World Issue Patterns}
+
+On the built-in 10-turn \texttt{claude-sonnet-4} coding-agent trace (\texttt{kvbytepack audit --demo}, 27,162 input tokens), observed cache hit rate is 0.00\% (\$0.0815 trace cost) due to 9 \texttt{DYNAMIC\_TIMESTAMP\_IN\_PREFIX}, 10 \texttt{MISSING\_ANTHROPIC\_CACHE\_CONTROL}, 9 \texttt{UNSTABLE\_TOOL\_ORDER}, and 9 \texttt{VOLATILE\_ID\_IN\_PREFIX} breaks. Running \texttt{kvbytepack fix --demo --verify} modifies 10/10 requests, removes all breaks (0 remaining), lifts simulated hit rate to 87.71\%, and cuts trace cost to \$0.0204 (saving \$0.0610; achievable ceiling 90.50\% / \$0.0171).
+
+Table~\ref{tab:sixbugs} reports verified outputs of \texttt{examples/cache\_audit/repro\_real\_patterns.py}, which constructs synthetic multi-turn reproductions modeled on six public GitHub issues and scales trace waste linearly to 5,000 requests/day at published API list prices (or reference compute rates for self-hosted \texttt{qwen3-32b}). Across all six patterns, observed hit rates of 0.00\%--73.29\% rise to 75.81\%--86.88\% after deterministic fixing, eliminating every remaining break.
+
+\begin{table}[t]
+\centering
+\caption{Six real-world prompt-cache failure reproductions (\texttt{repro\_real\_patterns.py}). Traces are synthetic multi-turn models of the cited GitHub issues; monthly waste scales linearly to 5,000 requests/day.}
+\label{tab:sixbugs}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Issue Pattern & Obs.\ Hit & Post-Fix Hit & Detected Break Code(s) & Monthly Waste \\
+\midrule
+\texttt{vercel/ai\#25698} (6t, \texttt{gpt-4o}) & 45.75\% & 75.81\% & \texttt{UNSTABLE\_JSON\_KEY\_ORDER} (4) & \$257.84 \\
+\texttt{yc-software/qm\#4327} (8t, \texttt{sonnet-4}) & 73.29\% & 79.28\% & \texttt{MUTATED\_HISTORY\_PREFIX} (5) & \$65.96 \\
+\texttt{Urcra/silt\#562} (8t, \texttt{sonnet-4}) & 0.00\% & 85.63\% & \texttt{DYNAMIC\_TIMESTAMP}, \texttt{VOLATILE\_ID} (7, 7) & \$841.79 \\
+\texttt{solidcraft\#26168} (8t, \texttt{sonnet-4}) & 0.00\% & 86.88\% & \texttt{MISSING\_ANTHROPIC\_CACHE\_CONTROL} (8) & \$810.86 \\
+\texttt{agno-agi/agno\#9094} (8t, \texttt{sonnet-4}) & 0.00\% & 85.71\% & \texttt{DYNAMIC\_TIMESTAMP\_IN\_PREFIX} (7) & \$1,073.14 \\
+\texttt{llama.cpp\#33934} (8t, \texttt{qwen3-32b}) & 66.14\% & 84.88\% & \texttt{UNSTABLE\_CONTENT\_BLOCK\_SHAPE} (7) & \$21.35 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Byte-Exact KV-Tensor Codec and Offload ROI}
+
+\subsection{Byte-Plane Transform and Compression Archive}
+
+In IEEE-754 16-bit floats (BF16 and FP16), sign and high-order exponent bits share strong structural correlation across tokens and heads, whereas low-order mantissa bytes resemble uniform noise. Raw byte-stream compressors (e.g., Zstandard) interleave structured exponent bytes with noisy mantissa bytes every two bytes, weakening context modeling. \texttt{kvbytepack}'s optional tensor codec (\texttt{KVZ1}) groups 16-bit values into separate byte planes before lossless compression (with an optional native C inverse merge for fast decoding) and verifies exact bytewise round-trip equality, including signed zeros, subnormals, infinities, and raw NaN bit patterns (\texttt{python -m kvbytepack}: 8/8 checks, \texttt{byte\_exact: true}).
+
+Table~\ref{tab:qwen_ratios} summarizes historical aggregate compression ratios across 50 Qwen cells from \texttt{results/summary.csv} (18,000 measurement rows across KV scopes, \texttt{results/manifest.json}) \cite{yang2024qwen25}. On BF16 KV tensors, \texttt{bytesplit\_zstd1} and \texttt{pipeline\_zstd1} lift median payload compression from $1.2915\times$ (\texttt{raw\_zstd1}) to $1.5055\times$ and $1.5960\times$, with the best evaluated codec reaching $1.7134\times$ (+19.43\% median improvement over best raw baseline). As expected by construction \cite{mao2024compressibility}, sub-byte formats (\texttt{int2}, \texttt{int4}) show 0.0\% uplift from 16-bit byte splitting.
+
+\begin{table}[t]
+\centering
+\caption{Median KV-tensor lossless compression ratios across 50 Qwen cells (\texttt{results/summary.csv}). Ratios equal uncompressed bytes divided by compressed payload bytes (excluding \texttt{KVZ1} plane headers) on a repeated-paragraph archive.}
+\label{tab:qwen_ratios}
+\small
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Format & Cells & Raw Zstd-1 & ByteSplit Zstd-1 & Pipeline Zstd-1 & Best Median (Min--Max) \\
+\midrule
+\texttt{bf16} & 50 & 1.2915 & 1.5055 & 1.5960 & 1.7134 (1.5169--1.9317) \\
+\texttt{fp16} & 50 & 1.3137 & 1.5634 & 1.5752 & 1.7525 (1.5382--2.0856) \\
+\texttt{fp32} & 50 & 2.0865 & 3.0107 & 3.1917 & 3.4257 (3.0336--3.8621) \\
+\texttt{fp8\_e4m3} & 50 & 1.2568 & 1.2568 & 1.2682 & 1.5606 (1.2956--2.1154) \\
+\texttt{fp8\_e5m2} & 50 & 1.5050 & 1.5050 & 1.5307 & 1.9520 (1.5112--2.9283) \\
+\texttt{int8} & 50 & 1.1000 & 1.1000 & 1.1021 & 1.2666 (1.1275--1.5429) \\
+\texttt{int4} & 50 & 1.5470 & 1.5470 & 1.5470 & 1.9168 (1.2914--2.7552) \\
+\texttt{int2} & 50 & 3.7187 & 3.7187 & 3.7187 & 5.0001 (2.9530--7.0009) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Paired CPU Codec Latency and Offload Break-Even Model}
+
+Compressed bytes only accelerate KV offloading if transfer savings exceed added serialization work. Using 96 frozen \texttt{Qwen2.5-0.5B} BF16 K/V records across all 24 layers (128- and 512-token prefixes of a public source file, 48 payloads per sequence length, 12 AB/BA paired rounds in \texttt{results/cpu\_decode/summary.csv}), Table~\ref{tab:cpu_decode} separates the core pipeline from complete envelope framing (\texttt{layout\_record}) and compares against \texttt{raw\_zstd1\_control}. While the C inverse merge accelerates \texttt{pipeline\_codec} decode by $1.247\times$ (128~tok) and $1.305\times$ (512~tok), complete \texttt{layout\_record} handling takes 1.864~ms (128~tok) and 5.580~ms (512~tok) versus 1.229~ms and 4.727~ms for bare raw Zstd-1.
+
+\begin{table}[t]
+\centering
+\caption{Paired AB/BA CPU codec decode comparison (\texttt{results/cpu\_decode/summary.csv}, 48 payloads, 12 rounds). Reported timings sum 48-record medians rather than single-request serving latency.}
+\label{tab:cpu_decode}
+\small
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Tokens & Path & Phase & Before (ms) & After (ms) & Paired Speedup (Min--Max) \\
+\midrule
+128 & \texttt{pipeline\_codec} & decode & 1.637 & 1.312 & $1.247\times$ (1.235--1.256) \\
+128 & \texttt{layout\_record} & decode & 2.195 & 1.864 & $1.177\times$ (1.167--1.184) \\
+128 & \texttt{raw\_zstd1\_control} & decode & 1.227 & 1.229 & $0.999\times$ (0.995--1.004) \\
+512 & \texttt{pipeline\_codec} & decode & 4.943 & 3.789 & $1.305\times$ (1.293--1.318) \\
+512 & \texttt{layout\_record} & decode & 6.735 & 5.580 & $1.205\times$ (1.200--1.213) \\
+512 & \texttt{raw\_zstd1\_control} & decode & 4.719 & 4.727 & $0.999\times$ (0.992--1.003) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Under KVBytePack's serial non-overlapped ROI model (\texttt{kvbytepack roi}, \texttt{results/cost\_model/summary.csv}), compression beats raw Zstd-1 transfer only when link bandwidth $B$ satisfies $B < \Delta S / \Delta t_{\text{cpu}}$. Across the 48-record bundle, stored bytes drop from 1,234,526~B to 1,085,457~B at 128 tokens (CPU encode+decode rises from 2.416~ms to 5.170~ms, yielding a break-even threshold of \textbf{0.0541~GB/s}, range 0.0536--0.0546~GB/s) and from 4,890,637~B to 4,249,030~B at 512 tokens (CPU time 8.960~ms to 15.351~ms, break-even \textbf{0.1001~GB/s}, range 0.0991--0.1013~GB/s). Consequently, CPU byte-plane compression favors slow WAN/S3 object links rather than fast PCIe or RDMA fabrics unless hardware-accelerated GPU codecs are used.
+
+\section{Limitations and Scope}
+
+We note four explicit boundaries of this evaluation:
+\begin{itemize}
+  \item \textbf{Synthetic bug reproductions:} The six issue studies in Table~\ref{tab:sixbugs} model open GitHub bugs with synthetic multi-turn traces rather than private production logs; monthly dollar projections scale linearly to 5,000 requests/day.
+  \item \textbf{Repeated-paragraph corpus and excluded headers:} The 50-cell Qwen aggregate ratios (Table~\ref{tab:qwen_ratios}) come from a historical repeated-paragraph corpus without timing records and exclude \texttt{KVZ1} plane-length headers; production traffic with diverse prompts can compress less.
+  \item \textbf{CPU-only codec and serial ROI model:} KVBytePack includes no GPU decompression kernel, and \texttt{kvbytepack roi} models serial non-overlapped stages rather than overlapped GPU-to-host DMA pipelines.
+  \item \textbf{Dev proxy scope:} \texttt{KVProxyServer} uses Python's \texttt{ThreadingHTTPServer} for local development and CI replay and is not intended as an internet-facing production gateway.
+\end{itemize}
+
+\section{Conclusion}
+
+KVBytePack treats LLM caching efficiency as an end-to-end byte-level contract. At the API layer, deterministic prefix auditing and canonicalization eliminate silent multi-turn cache misses across major LLM providers and agent frameworks with zero runtime dependencies. At the KV storage layer, byte-exact 16-bit plane splitting paired with honest complete-record CPU measurements identifies the exact bandwidth regime where compression pays off.
+
+\bibliographystyle{plain}
+\bibliography{references}
+
+\end{document}

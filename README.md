@@ -156,6 +156,21 @@ python -m kvbytepack
 
 `python -m kvbytepack` runs the weight-free 16-bit byte-exactness smoke check (`byte_exact: true`, `checks: 8`, `sha256: f097ddb619e8f3f09aae9f836e858bff1e948b647a9a6c2075526e1cb2a412b3`). Prior KV-tensor layout experiments and public BF16 measurements remain pinned at tag `v0.2-research`, and `kvzip` imports stay 100% compatible with existing `KVZ1` blobs.
 
+## Citation
+
+If you use KVBytePack in your research or benchmarking, please cite:
+
+```bibtex
+@techreport{mao2026kvbytepack,
+  title       = {{KVBytePack}: Diagnosing Byte-Level Prompt-Cache Breaks and Modeling Byte-Exact {KV}-Cache Compression},
+  author      = {Mao, Yu},
+  institution = {ByteDance},
+  year        = {2026},
+  month       = dec,
+  url         = {https://github.com/mynotwo/kvbytepack/blob/main/paper/main.pdf}
+}
+```
+
 ## Support, audits & enterprise licensing
 
 | Offering | What is included | Terms |
