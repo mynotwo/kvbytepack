@@ -161,10 +161,9 @@ python -m kvbytepack
 If you use KVBytePack in your research or benchmarking, please cite:
 
 ```bibtex
-@techreport{mao2026kvbytepack,
+@misc{mao2026kvbytepack,
   title       = {{KVBytePack}: Diagnosing Byte-Level Prompt-Cache Breaks and Modeling Byte-Exact {KV}-Cache Compression},
   author      = {Mao, Yu},
-  institution = {ByteDance},
   year        = {2026},
   month       = dec,
   url         = {https://github.com/mynotwo/kvbytepack/blob/main/paper/main.pdf}

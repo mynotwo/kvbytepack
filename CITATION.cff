@@ -5,7 +5,6 @@ type: software
 authors:
   - family-names: Mao
     given-names: Yu
-    affiliation: ByteDance
     website: "https://mynotwo.github.io/"
 repository-code: "https://github.com/mynotwo/kvbytepack"
 url: "https://mynotwo.github.io/kvbytepack/"
