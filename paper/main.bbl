@@ -1,5 +1,10 @@
 \begin{thebibliography}{1}
 
+\bibitem{collet2021rfc8878}
+Yann Collet and Murray Kucherawy.
+\newblock Zstandard compression and the `application/zstd' media type.
+\newblock RFC 8878, IETF, 2021.
+
 \bibitem{kim2025kvzip}
 Jang-Hyun Kim, Jinuk Yeom, Sangdoo Yun, and Hyun~Oh Song.
 \newblock {KVzip}: Query-agnostic {KV} cache compression with context
@@ -12,7 +17,7 @@ Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lianmin Zheng, Cody~Hao Yu,
 \newblock Efficient memory management for large language model serving with
   {PagedAttention}.
 \newblock In {\em Proceedings of the 29th Symposium on Operating Systems
-  Principles (SOSP)}, pages 611--626, 2023.
+  Principles (SOSP)}, pages 611--626. ACM, 2023.
 
 \bibitem{mao2024compressibility}
 Yu~Mao, Weilan Wang, Hongchao Du, Nan Guan, and Chun~Jason Xue.
@@ -21,16 +26,22 @@ Yu~Mao, Weilan Wang, Hongchao Du, Nan Guan, and Chun~Jason Xue.
 
 \bibitem{wang2024compression}
 Weilan Wang, Yu~Mao, Dongdong Tang, Hongchao Du, Nan Guan, and Chun~Jason Xue.
-\newblock When compression meets model compression: Memory-efficient double
+\newblock When compression meets model compression: {M}emory-{E}fficient double
   compression for large language models.
 \newblock In {\em Findings of the Association for Computational Linguistics:
   EMNLP 2024}, pages 16973--16983. Association for Computational Linguistics,
   2024.
 
+\bibitem{yang2025qwen3}
+An~Yang, Anfeng Li, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo~Zheng, Bowen
+  Yu, Chang Gao, Chengen Huang, Chenxu Lv, et~al.
+\newblock {Qwen3} technical report.
+\newblock {\em arXiv preprint arXiv:2505.09388}, 2025.
+
 \bibitem{yang2024qwen25}
 An~Yang, Baosong Yang, Beichen Zhang, Binyuan Hui, Bo~Zheng, Bowen Yu,
   Chengyuan Li, Dayiheng Liu, Fei Huang, Haoran Wei, et~al.
-\newblock Qwen2.5 technical report.
+\newblock {Qwen2.5} technical report.
 \newblock {\em arXiv preprint arXiv:2412.15115}, 2024.
 
 \bibitem{zheng2024sglang}
