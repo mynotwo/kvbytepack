@@ -11,6 +11,7 @@ Agent loops resend the same system instructions, tool schemas, and message prefi
 
 KVBytePack is a **zero-dependency** Python SDK, CLI, local dev proxy, and GitHub Action that pinpoints the exact byte offset where your prefix diverges and fixes it deterministically.
 
+[Technical Report (PDF)](https://mynotwo.github.io/assets/pdfs/kvbytepack.pdf) ·
 [Interactive Waste Calculator](https://mynotwo.github.io/kvbytepack/) ·
 [Python SDK & Callbacks](docs/sdk.md) ·
 [6 Real-World Bug Reproductions](docs/case-studies/real-world-cache-bugs.md) ·
@@ -158,15 +159,16 @@ python -m kvbytepack
 
 ## Citation
 
-If you use KVBytePack in your research or benchmarking, please cite:
+If you use KVBytePack in your research or benchmarking, please cite our [technical report (PDF)](https://mynotwo.github.io/assets/pdfs/kvbytepack.pdf) ([repository copy](paper/main.pdf)):
 
 ```bibtex
 @misc{mao2026kvbytepack,
-  title       = {{KVBytePack}: Diagnosing Byte-Level Prompt-Cache Breaks and Modeling Byte-Exact {KV}-Cache Compression},
-  author      = {Mao, Yu},
-  year        = {2026},
-  month       = dec,
-  url         = {https://github.com/mynotwo/kvbytepack/blob/main/paper/main.pdf}
+  title        = {{KVBytePack}: Diagnosing Byte-Level Prompt-Cache Breaks and Modeling Byte-Exact {KV}-Cache Compression},
+  author       = {Mao, Yu},
+  year         = {2026},
+  month        = dec,
+  howpublished = {Technical Report},
+  url          = {https://mynotwo.github.io/assets/pdfs/kvbytepack.pdf}
 }
 ```
 
